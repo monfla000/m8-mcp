@@ -1431,7 +1431,8 @@ class UI:
             return (int(str(c["row"]), 16) if st.is_grid else int(c["row"]), int(c["col"]))
         todo = sorted(cells, key=key)
         for i, c in enumerate(todo):
-            if time.time() - t0 > self.time_budget:
+            # always write at least one cell, so a caller that retries makes progress
+            if i > 0 and time.time() - t0 > self.time_budget:
                 left = ", ".join(f"{x['row']}:{x['col']}={x['value']}" for x in todo[i:])
                 report.append(f"STOPPED (time budget) - not written yet: {left}. Call again with these.")
                 break
