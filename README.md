@@ -1,5 +1,7 @@
 # m8-mcp
 
+[![CI](https://github.com/monfla000/m8-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/monfla000/m8-mcp/actions/workflows/ci.yml)
+
 Let Claude compose, sound-design, edit, perform and mix on a [Dirtywave M8](https://dirtywave.com) tracker, live, over USB.
 
 m8-mcp is an [MCP](https://modelcontextprotocol.io) server. It reads the M8's screen over USB serial (the same protocol as [m8c](https://github.com/laamaa/m8c)), presses its buttons, plays notes over USB MIDI and listens to its USB audio. Claude works the M8 like a person does: it looks at the screen, presses keys and checks the result.
@@ -69,6 +71,8 @@ python -m m8_mcp.replay caps/m8-*.cap         # print the screen from a capture
 ```
 
 `M8_KEY_GAP` (seconds, default 0.03) sets button timing. A tool call that hangs writes every thread's stack to the log.
+
+CI runs the simulator tests on Linux, Windows and macOS for every push and pull request. Pushing a tag `vX.Y.Z` that matches the version in `pyproject.toml` builds the package and publishes a GitHub release.
 
 Captures from real devices make the best bug reports, especially from firmware versions other than 6.6.x.
 
