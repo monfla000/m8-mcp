@@ -702,3 +702,74 @@ def test_arrange_finishes_after_time_budget(rig):
     ui.arrange([[c1], [c1], [c1]], bars=1)
     st = ui.goto_view("SONG")
     assert [st.rows[i].tokens[0].text for i in range(3)] == [c1] * 3
+
+
+def test_keyjazz_never_writes_into_the_phrase(rig, monkeypatch):
+    import m8_mcp.server as srv
+    fake, m8, ui = rig
+    monkeypatch.setattr(srv, "m8", m8)
+    monkeypatch.setattr(srv, "ui", ui)
+    ui.open_phrase(1)
+    ui.set_value("C-4", row="2", col=0)
+    before = [list(r) for r in fake._phrase(fake.phrase_id)]
+    assert fake.cur["PHRASE"] == [2, 0]                 # on the note column
+    assert srv.m8_keyjazz([60, 64], duration_ms=5) == ["ok"]
+    assert fake._phrase(fake.phrase_id) == before
+    assert fake.cur["PHRASE"] == [2, 1]
+    ui.goto("2", 0)                                     # the simulator does record there
+    m8.keyjazz(60, 100)
+    assert fake._phrase(fake.phrase_id)[2][0] == 60
+
+
+def test_mix_plan_needs_an_audible_anchor():
+    from m8_mcp import show
+    vols = ["E0"] * 8
+    with pytest.raises(M8UIError, match="silent in this section"):
+        show.plan({1: (-70.0, -180.0), 2: (-22.0, -8.0)}, {1: "kick", 2: "bass"}, vols)
+    with pytest.raises(M8UIError, match="known role"):
+        show.plan({1: (-20.0, -5.0), 2: (-22.0, -8.0)}, {1: "tom", 2: "bass"}, vols, anchor=1)
+
+
+@pytest.mark.parametrize("case", ["empty chain", "silence chain in use", "silence phrase in use"])
+def test_arrange_failure_leaves_the_song_alone(rig, case):
+    fake, m8, ui = rig
+    ui.open_phrase(1)
+    ui.set_value("C-4", row="0", col=0)
+    c1 = f"{fake.song[0][0]:02X}"
+    fake.song[0][1] = 0x33
+    fake._chain(0x33)[0][0] = 0x12
+    if case == "silence chain in use":                  # further down, off screen
+        fake.song[0x40][2] = 0xFE
+        fake._chain(0xFE)[0][0] = 0x11
+    if case == "silence phrase in use":
+        fake._phrase(0xFF)[3][0] = 48
+    plan = [[c1, "44"], [c1, "44"]] if case == "empty chain" else [[c1, "-"], [c1, c1]]
+    song = [list(r) for r in fake.song]
+    chains = {k: [list(p) for p in v] for k, v in fake.chains.items()}
+    ui.begin_group("m8_set")
+    ui._record({"view": "SONG", "id": None, "row": "05", "col": 0, "old": "--", "new": "77"})
+    ui.begin_group("m8_arrange")
+    with pytest.raises(M8UIError, match="put back as it was"):
+        ui.arrange(plan, bars=4)
+    assert fake.song == song
+    assert all(fake.chains[k] == v for k, v in chains.items())
+    assert [e["new"] for e in ui.journal][-1] == "77"   # the earlier edit is still undoable
+
+
+def test_arrange_says_when_a_lengthened_chain_is_shared(rig):
+    fake, m8, ui = rig
+    ui.open_phrase(1)
+    c1 = f"{fake.song[0][0]:02X}"
+    fake.song[9][2] = fake.song[0][0]
+    m8.redraw()
+    ui.begin_group("m8_arrange")
+    rep = " ".join(ui.arrange([[c1]], bars=2))
+    assert "every place that uses it" in rep and "row 09/track 3" in rep
+
+
+def test_acid_pentatonic_favours_the_fifth():
+    from collections import Counter
+    from m8_mcp import patterns as P
+    n = Counter((P.note_num(s["note"]) - P.note_num("A-3")) for seed in range(200)
+                for s in P.acid(seed=seed, scale="minor_pent", octave=0, density=1))
+    assert n[7] > n[10] and n[7] > n[3] and set(n) <= set(P.SCALES["minor_pent"])

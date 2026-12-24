@@ -1281,6 +1281,21 @@ class UI:
             return [f"{a}: nothing changed on screen"]
         return [f"{a}: {len(changed)} cells changed"] + changed
 
+    def leave_note_column(self):
+        """The M8 records keyjazz notes into the step while the cursor is on a phrase's
+        note column: move to the velocity column, or refuse if the cursor is unknown."""
+        st = self.state()
+        if st.view != "PHRASE":
+            return
+        if st.cursor is None:
+            raise M8UIError("can't see the cursor on this phrase; not playing, because on the "
+                            "note column the M8 would write the notes into it")
+        if st.cursor[1] == 0:
+            st = self.goto(st.cursor_label(), 1)
+            if st.cursor is None or st.cursor[1] == 0:
+                raise M8UIError("couldn't leave the note column; not playing, because the M8 "
+                                "would write the notes into the phrase")
+
     # ---- arrangement
     def _write_all(self, cells, expect_id=None, rounds=8):
         """write_grid until every cell is written (it stops at its time budget)."""
@@ -1299,6 +1314,23 @@ class UI:
 
     def arrange(self, rows, start_row="00", bars=None, silence_chain=None,
                 silence_phrase="FF"):
+        """_arrange, all or nothing: chains can only be opened through a song cell, so some
+        problems show up after the song is written; then this call's edits are reverted."""
+        n0 = len(self.journal)
+        try:
+            return self._arrange(rows, start_row, bars, silence_chain, silence_phrase)
+        except M8UIError as e:
+            if len(self.journal) == n0:
+                raise                          # nothing was written
+            try:
+                self.undo(1)
+                note = "The song was put back as it was."
+            except M8UIError as u:
+                note = f"Putting the song back stopped early ({u}); run m8_undo."
+            raise M8UIError(f"{e}. {note}") from None
+
+    def _arrange(self, rows, start_row="00", bars=None, silence_chain=None,
+                 silence_phrase="FF"):
         """Write song rows and make the chains line up.
         rows: list of song rows, each up to 8 entries (track 1..8): a chain id (hex),
         "-" = silent (an empty chain, so the track stays in step), "--" = clear the cell,
@@ -1306,7 +1338,7 @@ class UI:
         bars: phrases per chain; each chain used is extended to it by repeating its
         phrases (default: the longest chain used). Returns a report."""
         report = []
-        st = self.goto_view("SONG")
+        st = before = self.goto_view("SONG")
         start = int(str(start_row), 16)
         used = []
         for r in rows:
@@ -1362,23 +1394,21 @@ class UI:
                 out.append(p)
             return out
 
+        planned = {(c["row"], c["col"]) for c in cells}
+
+        def shared(cid):
+            at = [f"{r.label}/track {ci + 1}" for r in before.rows for ci, t in enumerate(r.tokens)
+                  if t.text == cid and (r.label, ci) not in planned]
+            return "; this changes every place that uses it" + \
+                (f", also here: row {', row '.join(at)}" if at else "")
+
         lengths = {}
         for cid in used:
             lengths[cid] = phrases(open_chain(cid))
             if not lengths[cid]:
                 raise M8UIError(f"chain {cid} is empty: write its phrases first")
         target = bars or (max(len(v) for v in lengths.values()) if lengths else 1)
-        for cid in used:
-            ph = lengths[cid]
-            if len(ph) > target:
-                report.append(f"chain {cid} has {len(ph)} phrases (more than {target}): left as is")
-                continue
-            if len(ph) < target:
-                st = open_chain(cid)
-                fill = [{"row": f"{k:X}", "col": 0, "value": ph[k % len(ph)]}
-                        for k in range(len(ph), target)]
-                self._write_all(fill, cid)
-                report.append(f"chain {cid}: {len(ph)} -> {target} phrases ({' '.join(ph)} repeated)")
+        # the silence chain is checked before any music chain is lengthened
         if silent:
             st = open_chain(silence_chain)
             have = phrases(st)
@@ -1400,6 +1430,18 @@ class UI:
             fill = [{"row": f"{k:X}", "col": 0, "value": silence_phrase} for k in range(target)]
             self._write_all(fill, silence_chain)
             report.append(f"silence: chain {silence_chain} = empty phrase {silence_phrase} x{target}")
+        for cid in used:
+            ph = lengths[cid]
+            if len(ph) > target:
+                report.append(f"chain {cid} has {len(ph)} phrases (more than {target}): left as is")
+                continue
+            if len(ph) < target:
+                st = open_chain(cid)
+                fill = [{"row": f"{k:X}", "col": 0, "value": ph[k % len(ph)]}
+                        for k in range(len(ph), target)]
+                self._write_all(fill, cid)
+                report.append(f"chain {cid}: {len(ph)} -> {target} phrases ({' '.join(ph)} repeated)"
+                              + shared(cid))
         self.goto_view("SONG")
         return report
 

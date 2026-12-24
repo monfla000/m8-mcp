@@ -89,6 +89,10 @@ class FakeM8:
                 self._controller(b[i + 1])
                 i += 2
             elif c == "K":
+                if i + 2 < len(b) and b[i + 1] != 0xFF and self.view == "PHRASE" \
+                        and self.cur["PHRASE"][1] == 0:       # the M8 records it (omm8, cocopon)
+                    self._put(self.cur["PHRASE"][0], 0, b[i + 1])
+                    self._render()
                 i += 2 if i + 1 < len(b) and b[i + 1] == 0xFF else 3
             else:
                 if c == "R":
