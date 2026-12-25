@@ -861,6 +861,7 @@ BUSY_WIN = "could not open port 'COM5': PermissionError(13, 'Access is denied.',
     ("win32", "could not open port 'COM5': FileNotFoundError(2, 'not found', None, 2)", False)])
 def test_busy_port_says_who_to_close(monkeypatch, platform, error, busy):
     import serial
+    import serial.tools.list_ports        # picks its platform on import: before the patch
     import m8_mcp.protocol as proto
     import m8_mcp.server as srv
 
