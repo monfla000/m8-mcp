@@ -293,6 +293,8 @@ class M8:
         self.lock = threading.Lock()
         self._stop = False
         self.reader = None
+        self.no_edit = False        # True while a read-only tool runs: EDIT raises
+        self.edits = 0              # controller messages with EDIT down so far
         self.capture = None
         self.gap = float(os.environ.get("M8_KEY_GAP", "0.03"))
         capture_dir = capture_dir or os.environ.get("M8_CAPTURE_DIR")
@@ -403,6 +405,11 @@ class M8:
             return False
 
     def controller(self, mask: int):
+        if mask & KEYS["EDIT"]:
+            if self.no_edit:
+                self.write(b"C\x00")
+                raise RuntimeError("EDIT blocked: a read-only tool is running")
+            self.edits += 1
         self.write(bytes([ord("C"), mask & 0xFF]))
 
     def press(self, combo: str, hold: float | None = None, gap: float | None = None,

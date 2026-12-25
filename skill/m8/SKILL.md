@@ -12,6 +12,7 @@ The user hears the M8 directly. Work in this order: **sketch → commit → list
 | Job | Tool |
 |---|---|
 | Where am I / what's on screen (structured) | `m8_state` (view, id, cursor, grid) |
+| Whole song in one call (chains, phrases, steps, `used_by`) | `m8_read_song(rows="00-0F", depth="song"/"chains"/"phrases"/"all")`; if `complete` is false, call again with `resume` |
 | Raw screen text | `m8_screen` |
 | Change view | `m8_view("PHRASE")` (learns the view map); also pages opened with EDIT: `"MIX EQ"`, `"SCOPE"` (limiter/DJ filter/OTT), `"MIDI SETTINGS"`, `"MIDI MAPPING"`, `"TIME STATS"`, `"SYSTEM"`. A given instrument's page/mods/table: `m8_view("TABLE", id="07")` (always pass id: without it you get whatever instrument was last shown) |
 | Open a track's phrase (creates chain/phrase if empty) | `m8_open_phrase(track, song_row="00", chain_row="0")` |
@@ -45,7 +46,7 @@ The high-level tools press the buttons, **verify every value on screen**, and jo
 
 ## Workflow
 
-1. **Ask or infer the brief**: genre, BPM, mood, which tracks to use. Check what's already in the song with `m8_view("SONG")` + `m8_state` before writing anything; don't overwrite existing chains without asking.
+1. **Ask or infer the brief**: genre, BPM, mood, which tracks to use. Check what's already in the song with `m8_read_song` before writing anything (`used_by` shows shared chains and phrases: changing one changes every place it plays, so clone it for a variation); don't overwrite existing chains without asking.
 2. **Sketch over MIDI**: `m8_midi_play(..., listen=True, label="sketch1")`. Iterate 2–4 times on the analysis *and* the user's reaction.
 3. **Commit**: `m8_write_phrase(steps, track=N)` per track. Use `m8_write` in CHAIN view to sequence several phrases, and in SONG view to arrange chains.
 4. **Listen**: `m8_play()` then `m8_listen(label="v1", bpm=…)`; for problems, `m8_listen_tracks` to find which track causes them.

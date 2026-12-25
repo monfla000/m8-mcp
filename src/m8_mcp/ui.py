@@ -368,6 +368,8 @@ class UI:
             # SHIFT+LEFT on SONG toggles LIVE mode: never explore it
             ("SONG", "LEFT"): "SONG",
         }
+        self.song_use = None        # who uses which chain/phrase, from the last m8_read_song
+        self.song_reading = None    # an unfinished m8_read_song, for its resume token
         self.journal: list[dict] = []
         self.settle = 0.0
         # which project the edits belong to: undo never crosses into another one
@@ -447,7 +449,15 @@ class UI:
                         self._new_project_epoch(name)        # another song is loaded
                     break
 
+    def song_changed(self, structure: bool = True):
+        """An edit was made: an unfinished read can't be continued, and after a change to
+        the song or a chain it isn't known any more who uses what."""
+        self.song_reading = None
+        if structure:
+            self.song_use = None
+
     def _record(self, entry):
+        self.song_changed(entry.get("view") in ("SONG", "CHAIN"))
         entry["pe"] = self.project["epoch"]
         entry["g"] = self.group
         entry["call"] = self.group_call
@@ -1382,6 +1392,7 @@ class UI:
         bars: phrases per chain; each chain used is extended to it by repeating its
         phrases (default: the longest chain used). Returns a report."""
         report = []
+        use = self.song_use         # from the last m8_read_song; writing drops it
         st = before = self.goto_view("SONG")
         start = int(str(start_row), 16)
         used = []
@@ -1442,8 +1453,11 @@ class UI:
         planned = {(c["row"], c["col"]) for c in cells}
 
         def shared(cid):
-            at = [f"{r.label}/track {ci + 1}" for r in before.rows for ci, t in enumerate(r.tokens)
-                  if t.text == cid and (r.label, ci) not in planned]
+            at = [(r.label, ci) for r in before.rows for ci, t in enumerate(r.tokens)
+                  if t.text == cid]
+            if use and use["epoch"] == self.project["epoch"]:
+                at += [(f"{r:02X}", ci) for r, ci in use["chains"].get(cid, [])]
+            at = [f"{r}/track {ci + 1}" for r, ci in sorted(set(at) - planned)]
             return "; this changes every place that uses it" + \
                 (f", also here: row {', row '.join(at)}" if at else "")
 
@@ -1555,6 +1569,7 @@ class UI:
         if self._read(st) in EMPTY:
             self.press("EDIT")
             self.press("EDIT")      # double tap: new unused chain
+            self.song_changed()
         self.press("SHIFT+RIGHT")
         st = self.state()
         if st.view != "CHAIN":
@@ -1563,6 +1578,7 @@ class UI:
         if self._read(st) in EMPTY:
             self.press("EDIT")
             self.press("EDIT")      # new unused phrase
+            self.song_changed()
         self.press("SHIFT+RIGHT")
         st = self.state()
         if st.view != "PHRASE":

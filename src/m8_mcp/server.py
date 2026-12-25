@@ -35,7 +35,7 @@ os.environ.setdefault("MPLCONFIGDIR", str(STATE / "matplotlib"))
 
 import numpy as np
 
-from . import ears, guard, midi
+from . import ears, guard, midi, songread
 from .protocol import KEYS, M8, parse_combo
 from .ui import UI, M8UIError
 
@@ -84,17 +84,23 @@ def ui_tool(fn):
             with DEVICE:
                 _ensure()
                 ui.begin_group(fn.__name__)
+                edits = m8.edits
                 try:
                     return fn(*a, **k)
                 except M8UIError as e:
                     return f"ERROR: {e}\n\nScreen now:\n{m8.text()}"
+                finally:
+                    if fn.__name__ in UNTRACKED and m8.edits != edits:
+                        ui.song_changed()
         finally:
             if LOG:
                 faulthandler.cancel_dump_traceback_later()
     return wrapper
 
 
-LONG_CALLS = {"m8_perform", "m8_mixcheck", "m8_listen_tracks", "m8_write_phrase", "m8_arrange",
+# edits by these aren't (all) journaled cell by cell
+UNTRACKED = {"m8_press", "m8_hold", "m8_clone", "m8_selection", "m8_snapshot", "m8_undo"}
+LONG_CALLS = {"m8_read_song", "m8_perform", "m8_mixcheck", "m8_listen_tracks", "m8_write_phrase", "m8_arrange",
               "m8_recipe", "m8_write"}
 
 
@@ -207,6 +213,22 @@ class _Guard:
                 f"refused {held + ' + ' if held else ''}{combo}: {why}. {self.sent} keys were "
                 f"sent before it, and nothing after. Ask the user first; only if they agree to "
                 f"exactly this action, call {self.tool} with allow_dangerous=True.")
+
+
+@mcp.tool()
+@ui_tool
+def m8_read_song(rows: str = "00-0F", depth: str = "phrases", resume: str | None = None) -> str:
+    """Read the whole song in one call, as JSON. Read-only: it never presses EDIT.
+    rows: song rows, hex ("00-0F", "12"). depth: "song" (the chain grid), "chains" (plus
+    their phrases and transposes), "phrases" (plus every step, in m8_write_phrase's fields),
+    "all" (plus the instrument names).
+    used_by lists where each chain and phrase plays: check it before changing a shared one
+    (it counts only the rows read). Empty steps and rows are left out.
+    complete=false: time ran out. "missing" says what isn't read yet; call again with
+    resume=<token> for the rest. Never treat an incomplete read as the whole song.
+    The M8 pages through the song on screen meanwhile (it can keep playing) and returns to
+    where it was. About a second per chain and per phrase."""
+    return json.dumps(songread.read_song(ui, rows, depth, resume), separators=(",", ":"))
 
 
 @mcp.tool()
@@ -334,7 +356,9 @@ def m8_set(value: str, row: str | None = None, col: int | None = None,
 def m8_write(cells: list[dict], expect_id: str | None = None) -> str:
     """Set many cells in the current grid view: [{"row":"0","col":0,"value":"C-4"}, ...].
     expect_id guards against writing into the wrong phrase/chain/table."""
-    return "\n".join(ui.write_grid(cells, expect_id))
+    st = ui.state()
+    note = songread.usage_note(ui, st.view, st.header_id)       # as known before this write
+    return "\n".join(ui.write_grid(cells, expect_id)) + note
 
 
 @mcp.tool()
@@ -545,8 +569,9 @@ def m8_write_phrase(steps: list[dict], track: int | None = None, song_row: str =
     st = ui.state()
     if st.view != "PHRASE":
         raise M8UIError(f"not in PHRASE view (in {st.view}); pass track= or open a phrase")
+    note = songread.usage_note(ui, "PHRASE", st.header_id)
     out = ui.write_grid(ui.phrase_cells(steps))
-    return f"PHRASE {ui.state().header_id}: wrote {len(out)} cells\n" + m8.text()
+    return f"PHRASE {ui.state().header_id}: wrote {len(out)} cells{note}\n" + m8.text()
 
 
 @mcp.tool()

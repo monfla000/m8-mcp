@@ -40,6 +40,7 @@ NOTE_OFF = -1
 # PROJECT page rows below the NAME: label and the items the cursor can be on (fw 6.6.4)
 PROJECT_ITEMS = [("PROJECT", ["LOAD", "SAVE", "NEW"]), ("EXPORT/SHARE", ["RENDER", "BUNDLE"]),
                  ("CLEAR UNUSED", ["PHRASES", "INST/TBL"]), ("SYSTEM", ["SETTINGS", "USB-DRIVE"])]
+STATIC = ("MIXER", "PAGE", "MODS", "TABLE", "POOL")     # pages the simulator doesn't edit
 # pages an item opens: title and lines (the first line has the cursor)
 OPENS = {"LOAD": ["LOAD PROJECT", "/..", "/SONGS"],
          "SAVE": ["SELECT SAVE DIRECTORY", "SAVE TO /SONGS", "/.."],
@@ -64,7 +65,10 @@ class FakeM8:
         self.view = "SONG"
         self.cur = {"SONG": [0, 0], "CHAIN": [0, 0], "PHRASE": [0, 0], "INSTRUMENT": [0, 1],
                     "PROJECT": [1, 0],          # [row, character of NAME or item]
-                    "MIXER": [0, 0], "PAGE": [0, 0]}
+                    "MIXER": [0, 0], "PAGE": [0, 0], "MODS": [0, 0], "TABLE": [0, 0],
+                    "POOL": [0, 0]}
+        self.pool = {0: "WAVSYNTH"}     # INSTRUMENT POOL: number -> name
+        self.pool_top = 0
         self.page = None       # open sub-page (browser, prompt...): its lines
         self.message = None    # message at the bottom of the screen
         self.live = False      # LIVE mode of the song view
@@ -186,19 +190,28 @@ class FakeM8:
                         n = 1 if r == 0 else len(self.name) if r == 1 else len(PROJECT_ITEMS[r - 2][1])
                         c += {"LEFT": -1, "RIGHT": 1}.get(name, 0)
                         self.cur["PROJECT"] = [r, max(0, min(n - 1, c))]
-                    elif self.view in ("MIXER", "PAGE") and not held & KEYS["SHIFT"]:
+                    elif self.view == "POOL" and not held:
+                        r = self.cur["POOL"][0] + {"UP": -1, "DOWN": 1}.get(name, 0)
+                        r = self.cur["POOL"][0] = max(0, min(127, r))
+                        self.pool_top = max(min(self.pool_top, r), r - 15)
+                    elif self.view in STATIC and not held & KEYS["SHIFT"]:
                         pass
                     elif held & KEYS["SHIFT"]:
                         self._shift(name)
                     elif held & KEYS["EDIT"]:
                         self._edit_dir(name)
                     elif held & KEYS["OPTION"]:
-                        pass
+                        if self.view == "PHRASE" and name in ("UP", "DOWN"):
+                            # previous / next phrase of the chain
+                            r = self.cur["CHAIN"][0] + (1 if name == "DOWN" else -1)
+                            if 0 <= r < 16 and self._chain(self.chain_id)[r][0] is not None:
+                                self.cur["CHAIN"][0] = r
+                                self.phrase_id = self._chain(self.chain_id)[r][0]
                     else:
                         self._move(name)
             if pressed & KEYS["OPTION"] and held & KEYS["EDIT"]:
                 r, c = self.cur[self.view]
-                if self.view not in ("INSTRUMENT", "PROJECT", "MIXER", "PAGE"):
+                if self.view not in ("INSTRUMENT", "PROJECT", *STATIC):
                     self._put(r, c, None)
                 self.used_dir = True
             if pressed & KEYS["PLAY"] and not held & (KEYS["OPTION"] | KEYS["EDIT"]):
@@ -282,9 +295,12 @@ class FakeM8:
             pass
         elif d == "DOWN" and self.view in ("SONG", "CHAIN", "PHRASE"):
             self.view, self.message = "MIXER", None
-        elif self.view == "MIXER":
-            if d == "LEFT":
-                self.view = "SONG"
+        elif self.view in ("MIXER", "MODS", "TABLE", "POOL") or (self.view, d) in (
+                ("INSTRUMENT", "UP"), ("INSTRUMENT", "RIGHT")):
+            self.view = {("MIXER", "LEFT"): "SONG", ("INSTRUMENT", "UP"): "MODS",
+                         ("INSTRUMENT", "RIGHT"): "TABLE", ("MODS", "UP"): "POOL",
+                         ("POOL", "DOWN"): "MODS", ("MODS", "RIGHT"): "TABLE",
+                         ("TABLE", "LEFT"): "INSTRUMENT"}.get((self.view, d), self.view)
         elif d == "RIGHT":
             if self.view == "SONG" and self.song[r][c] is not None:
                 self.chain_id = self.song[r][c]
@@ -338,7 +354,7 @@ class FakeM8:
 
     def _edit_tap(self):
         r, c = self.cur[self.view]
-        if self.view in ("MIXER", "PAGE"):
+        if self.view in STATIC:
             if self.view == "PAGE":
                 self.actions.append(self.page[1])
             return
@@ -371,7 +387,7 @@ class FakeM8:
 
     def _edit_dir(self, d):
         r, c = self.cur[self.view]
-        if self.view in ("PROJECT", "MIXER", "PAGE") or (self.view == "INSTRUMENT" and c > 1):
+        if self.view in ("PROJECT", *STATIC) or (self.view == "INSTRUMENT" and c > 1):
             return
         k = self._kind(c)
         v = self._get(r, c)
@@ -448,6 +464,15 @@ class FakeM8:
             out.append((self.page[0], None))
             out.append(("", None))
             return out + [(t, (0, len(t)) if i == 0 else None) for i, t in enumerate(self.page[1:])]
+        if self.view in ("MODS", "TABLE"):
+            return [("INST. MODS 00" if self.view == "MODS" else "TABLE 00", None), ("", None),
+                    ("MOD1    00AHD", (8, 13))]
+        if self.view == "POOL":
+            out += [("INSTRUMENT POOL", None), ("   INST.       DRY MX DE RV EQ", None)]
+            for r in range(self.pool_top, self.pool_top + 16):
+                out.append((f"{r:02X} {self.pool.get(r, ''):-<12} C0 00 00 00 --",
+                            (3, 15) if r == r0 else None))
+            return out
         if self.view == "MIXER":
             out += [("MIXER", None), ("", None), ("SPEAKER VOL DF", (12, 14)),
                     (" ".join(["E0"] * 8), None), (self.message or "", None)]
