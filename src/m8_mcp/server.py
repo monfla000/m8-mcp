@@ -441,7 +441,7 @@ def m8_recipe(action: str = "list", name: str | None = None, instrument: str | N
 @mcp.tool()
 @ui_tool
 def m8_arrange(rows: list[list], start_row: str = "00", bars: int | None = None,
-               silence_chain: str | None = None, silence_phrase: str = "FF") -> str:
+               silence_chain: str | None = None, silence_phrase: str = "FE") -> str:
     """Lay out the song in one call and keep every track in step.
     rows: song rows from start_row down, each a list of up to 8 entries (tracks 1-8):
     a chain id ("02"), "-" = this track is silent here, "--" = clear the cell,
@@ -494,6 +494,20 @@ def m8_set_param(label: str, value: str, after: str | None = None, nth: int = 1,
     HIGH). On MIX SCOPE, ATK/REL (LIM), TYPE/RES (DJF), TIME/COLOR (OTT) and SOFT CLIP
     (MIX) are found by moving to their parent first."""
     return f"{label} = {ui.set_param(label, value, after=after, nth=nth, index=index)}"
+
+
+@mcp.tool()
+@ui_tool
+def m8_name(name: str, view: str | None = "PROJECT", label: str = "NAME") -> str:
+    """Type a name into a NAME field through the M8's on-screen keyboard: the song name
+    (view "PROJECT", the default; set it before saving), or the instrument name (view
+    "INSTRUMENT", the current instrument). view=None uses the page on screen (e.g. the
+    RENDER page). Up to 12 characters from A-Z 0-9 space _ - + ! @ # $ % ^ & = ( );
+    letters are typed in upper case. Changes only the name in memory: saving is a separate
+    step (ask the user first)."""
+    if view:
+        ui.goto_view(view)
+    return f"{label} = {ui.set_name(name, label)}"
 
 
 @mcp.tool()

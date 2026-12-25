@@ -34,6 +34,8 @@ def _rows(names, n):
 # Effect Help view (fw 6.6.4 layout): four sections, only the current one is open
 HELP = [("SEQUENCER FX", _rows(_SEQ, 8)), ("CURRENT INSTRUMENT", _rows(_INST, 8)),
         ("INSTRUMENT MODS", _rows(_MODS, 5)), ("MIXER/EFFECTS", _rows(_MIX, 8))]
+# on-screen keyboard (hold EDIT on a NAME character), fw 6.6.4 ABC layout
+KBD = ["1234567890", "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ _-+", "!@#$%^&=()"]
 NOTE_OFF = -1
 NOTES = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"]
 
@@ -53,7 +55,11 @@ class FakeM8:
         self.inst = {"TYPE": "WAVSYNTH", "VOLUME": 0xC0, "PITCH": 0x00, "CUTOFF": 0xFF, "RES": 0x00,
                      "TEMPO": 124.0}
         self.view = "SONG"
-        self.cur = {"SONG": [0, 0], "CHAIN": [0, 0], "PHRASE": [0, 0], "INSTRUMENT": [0, 1]}
+        self.cur = {"SONG": [0, 0], "CHAIN": [0, 0], "PHRASE": [0, 0], "INSTRUMENT": [0, 1],
+                    "PROJECT": [0, 0]}          # PROJECT: [_, character of NAME]
+        self.name = [None] * 12
+        self.kbd = None        # open on-screen keyboard: [row, col]
+        self.kbd_last = [0, 0]
         self.top = 0
         self.chain_id = 0
         self.phrase_id = 0
@@ -149,6 +155,15 @@ class FakeM8:
                     self.used_dir = True
                     if self.help is not None and held & KEYS["EDIT"]:
                         self._help_move(name)
+                    elif self.kbd is not None and held & KEYS["EDIT"]:
+                        r, c = self.kbd
+                        dr = {"UP": -1, "DOWN": 1}.get(name, 0)
+                        dc = {"LEFT": -1, "RIGHT": 1}.get(name, 0)
+                        self.kbd = [(r + dr) % len(KBD), (c + dc) % 10]
+                    elif self.view == "PROJECT" and not held:
+                        p = self.cur["PROJECT"][1]
+                        p += {"LEFT": -1, "RIGHT": 1}.get(name, 0)
+                        self.cur["PROJECT"][1] = max(0, min(len(self.name) - 1, p))
                     elif held & KEYS["SHIFT"]:
                         self._shift(name)
                     elif held & KEYS["EDIT"]:
@@ -159,18 +174,32 @@ class FakeM8:
                         self._move(name)
             if pressed & KEYS["OPTION"] and held & KEYS["EDIT"]:
                 r, c = self.cur[self.view]
-                if self.view != "INSTRUMENT":
+                if self.view not in ("INSTRUMENT", "PROJECT"):
                     self._put(r, c, None)
                 self.used_dir = True
             if pressed & KEYS["PLAY"] and held & KEYS["OPTION"]:
                 self.solo = self.cur["SONG"][1]
                 self.used_dir = True
-            if pressed & KEYS["EDIT"] and held & KEYS["OPTION"]:
+            if pressed & KEYS["EDIT"] and held & KEYS["OPTION"] and self.view == "PROJECT":
+                p = self.cur["PROJECT"][1]          # delete: later characters move left
+                del self.name[p]
+                self.name.append(None)
+                self.used_dir = True
+            elif pressed & KEYS["EDIT"] and self.view == "PROJECT" and not held:
+                ch = self.name[self.cur["PROJECT"][1]]
+                self.kbd = next(([r, row.index(ch)] for r, row in enumerate(KBD)
+                                 if ch is not None and ch in row), list(self.kbd_last))
+                self.used_dir = True
+            elif pressed & KEYS["EDIT"] and held & KEYS["OPTION"]:
                 r, c = self.cur[self.view]
                 if self.view == "PHRASE" and c == 0 and self._get(r, c) is None:
                     self._put(r, c, NOTE_OFF)      # OPTION+EDIT: note-off
                 self.used_dir = True
-            if released & KEYS["EDIT"] and self.help is not None:
+            if released & KEYS["EDIT"] and self.kbd is not None:
+                r, c = self.kbd
+                self.name[self.cur["PROJECT"][1]] = KBD[r][c]
+                self.kbd_last, self.kbd = self.kbd, None
+            elif released & KEYS["EDIT"] and self.help is not None:
                 sec, hr, hc = self.help
                 v = FX.index(HELP[sec][1][hr][hc])
                 r, c = self.cur[self.view]
@@ -204,7 +233,13 @@ class FakeM8:
 
     def _shift(self, d):
         r, c = self.cur[self.view]
-        if d == "RIGHT":
+        if (self.view, d) == ("SONG", "UP"):
+            self.view = "PROJECT"
+        elif (self.view, d) == ("PROJECT", "DOWN"):
+            self.view = "SONG"
+        elif self.view == "PROJECT":
+            pass
+        elif d == "RIGHT":
             if self.view == "SONG" and self.song[r][c] is not None:
                 self.chain_id = self.song[r][c]
                 self.view = "CHAIN"
@@ -310,6 +345,22 @@ class FakeM8:
         """-> list of (text, highlight_span or None)"""
         r0, c0 = self.cur[self.view]
         out = []
+        if self.kbd is not None:
+            kr, kc = self.kbd
+            out.append(("", None))
+            for i, row in enumerate(KBD):
+                text = " " * 8 + " ".join(row)
+                out.append((text, (8 + 2 * kc, 9 + 2 * kc) if i == kr else None))
+            out.append(("", None))
+            out.append((" " * 8 + "RANDOM         ABC>", None))
+            return out
+        if self.view == "PROJECT":
+            name = "".join("-" if ch is None else ch for ch in self.name)
+            out.append(("PROJECT", None))
+            out.append(("", None))
+            out.append((f"TEMPO        {self.inst['TEMPO']:06.2f}", None))
+            out.append((f"NAME         {name}", (13 + c0, 14 + c0)))
+            return out
         if self.help is not None:
             sec, hr, hc = self.help
             out.append((f"{HELP[sec][1][hr][hc]}:HELP TEXT", None))

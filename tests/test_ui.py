@@ -702,3 +702,54 @@ def test_arrange_finishes_after_time_budget(rig):
     ui.arrange([[c1], [c1], [c1]], bars=1)
     st = ui.goto_view("SONG")
     assert [st.rows[i].tokens[0].text for i in range(3)] == [c1] * 3
+
+
+def test_arrange_keeps_chain_transpose(rig):
+    fake, m8, ui = rig
+    ui.open_phrase(1)
+    ui.set_value("C-4", row="0", col=0)
+    st = ui.goto_view("SONG")
+    c1 = st.rows[0].tokens[0].text
+    ui.goto("00", 0)
+    ui.goto_view("CHAIN")
+    ui.write_grid([{"row": "0", "col": 1, "value": "0C"}], c1)      # +12 on the only row
+    ui.begin_group("m8_arrange")
+    rep = ui.arrange([[c1]], bars=3)
+    chain = fake.chains[int(c1, 16)]
+    assert [row[1] for row in chain[:3]] == [0x0C] * 3, chain[:4]
+    assert chain[3][0] is None
+    assert any("TSP 0C" in line for line in rep)
+
+
+def test_write_with_expect_id_refuses_song_view(rig):
+    fake, m8, ui = rig
+    ui.goto_view("SONG")
+    with pytest.raises(M8UIError, match="nothing written"):
+        ui.write_grid([{"row": "00", "col": 1, "value": "24"}], "07")
+    assert fake.song[0][1] is None
+
+
+def test_parse_keyboard():
+    from m8_mcp.ui import parse_keyboard
+    rows = ["         1 2 3 4 5 6 7 8 9 0", "         A B C D E F G H I J",
+            "         K L M N O P Q R S T", "         U V W X Y Z   _ - +",
+            "         ! @ # $ % ^ & = ( )", "", "         RANDOM         ABC>"]
+    k = parse_keyboard(rows, {(2, 25)})                     # fw 6.6.4 screen, 'S' highlighted
+    assert len(k["grid"]) == 5 and k["grid"][3][6] == " " and k["cur"] == (2, 8)
+    assert k["char"] == "S"
+    assert parse_keyboard([" PROJECT", " NAME  ABC"], set()) is None
+
+
+def test_set_name_types_and_shortens(rig):
+    fake, m8, ui = rig
+    ui.goto_view("PROJECT")
+    assert ui.set_name("jade chicken") == "JADE CHICKEN"
+    assert "".join(c or "-" for c in fake.name) == "JADE CHICKEN"
+    assert ui.set_name("ACID-1") == "ACID-1"
+    assert "".join(c or "-" for c in fake.name) == "ACID-1------"
+    assert fake.name[6:] == [None] * 6
+    with pytest.raises(M8UIError, match="can't type"):
+        ui.set_name("café")
+    with pytest.raises(M8UIError, match="longer"):
+        ui.set_name("A" * 13)
+    assert "".join(c or "-" for c in fake.name) == "ACID-1------"

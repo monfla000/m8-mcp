@@ -37,13 +37,13 @@ Windows: `install-windows.cmd` does all of this into `%USERPROFILE%\m8-mcp\.venv
 
 Then ask Claude something like *"make an acid track at 132 BPM"* or *"the hats are too loud, fix it"*.
 
-## Tools (36)
+## Tools (37)
 
 | Area | Tools |
 |---|---|
 | Screen | `m8_state` `m8_screen` `m8_redraw` `m8_connect` `m8_devices` |
 | Navigate | `m8_view` (incl. `id=` for instrument/mods/table, and EDIT-pages like MIX EQ, SCOPE) `m8_goto` `m8_open_phrase` |
-| Edit | `m8_set` `m8_write` `m8_write_phrase` `m8_set_param` `m8_fx_list` `m8_selection` `m8_clone` `m8_snapshot` |
+| Edit | `m8_set` `m8_write` `m8_write_phrase` `m8_set_param` `m8_name` `m8_fx_list` `m8_selection` `m8_clone` `m8_snapshot` |
 | Undo | `m8_undo` `m8_journal` |
 | Compose | `m8_arrange` `m8_pattern` `m8_recipe` |
 | Play | `m8_play` `m8_keyjazz` `m8_mute_solo` `m8_live` `m8_perform` |

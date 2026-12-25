@@ -93,6 +93,39 @@ def parse_help(rows: list[str], hl: set):
             "headers": [rows[i].strip().lstrip(">").strip() for i in headers]}
 
 
+KBD_TOP = "1 2 3 4 5 6 7 8 9 0"
+# The keyboard in ABC mode (fw 6.6.4), for checking names before typing; the screen is
+# read live while typing, so another layout (QWERTY) works too.
+KBD_CHARS = set("1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ _-+!@#$%^&=()")
+NAME_EMPTY = "-"
+
+
+def parse_keyboard(rows: list[str], hl: set):
+    """Read the on-screen keyboard (hold EDIT on a character of a NAME field): rows of
+    10 characters two columns apart, the top row 1..0, then a RANDOM line.
+    -> None if not on that view, else {"grid": [[ch]*10, ...], "cur": (row, col) or None,
+    "char": highlighted character}. A blank cell is the space character."""
+    top = next((i for i, r in enumerate(rows) if KBD_TOP in r), None)
+    if top is None:
+        return None
+    c0 = rows[top].index(KBD_TOP)
+    grid = []
+    for i in range(top, len(rows)):
+        seg = rows[i][c0:c0 + 19].ljust(19)
+        if not seg.strip() or any(seg[2 * j + 1] != " " for j in range(9)):
+            break                       # the RANDOM / ABC> line, or the end
+        grid.append([seg[2 * j] for j in range(10)])
+    cur = None
+    for a in range(len(grid)):
+        for b in range(10):
+            if (top + a, c0 + 2 * b) in hl:
+                cur = (a, b)
+    blanks = [(a, b) for a in range(len(grid)) for b in range(10) if grid[a][b] == " "]
+    if cur is None and len(blanks) == 1 and not any(top <= r < top + len(grid) for r, _ in hl):
+        cur = blanks[0]     # the space key: nothing drawn under its highlight
+    return {"grid": grid, "cur": cur, "char": grid[cur[0]][cur[1]] if cur else None}
+
+
 # ------------------------------------------------------------------ values --
 
 def note_to_int(s: str) -> int | None:
@@ -1298,7 +1331,7 @@ class UI:
         raise M8UIError(f"gave up: {len(cells)} cells still unwritten")
 
     def arrange(self, rows, start_row="00", bars=None, silence_chain=None,
-                silence_phrase="FF"):
+                silence_phrase="FE"):
         """Write song rows and make the chains line up.
         rows: list of song rows, each up to 8 entries (track 1..8): a chain id (hex),
         "-" = silent (an empty chain, so the track stays in step), "--" = clear the cell,
@@ -1354,12 +1387,13 @@ class UI:
             raise M8UIError(f"chain {cid} not in the arrangement")
 
         def phrases(st):
+            """-> [(phrase, transpose), ...] up to the first empty row"""
             out = []
             for r in st.rows:
                 p = r.tokens[0].text if r.tokens else "--"
                 if p == "--":
                     break
-                out.append(p)
+                out.append((p, r.tokens[1].text if len(r.tokens) > 1 else "00"))
             return out
 
         lengths = {}
@@ -1375,13 +1409,18 @@ class UI:
                 continue
             if len(ph) < target:
                 st = open_chain(cid)
-                fill = [{"row": f"{k:X}", "col": 0, "value": ph[k % len(ph)]}
-                        for k in range(len(ph), target)]
+                fill = []
+                for k in range(len(ph), target):
+                    p, tsp = ph[k % len(ph)]
+                    fill.append({"row": f"{k:X}", "col": 0, "value": p})
+                    if tsp != "00":         # a repeat keeps its transpose
+                        fill.append({"row": f"{k:X}", "col": 1, "value": tsp})
                 self._write_all(fill, cid)
-                report.append(f"chain {cid}: {len(ph)} -> {target} phrases ({' '.join(ph)} repeated)")
+                names = " ".join(p if t == "00" else f"{p}(TSP {t})" for p, t in ph)
+                report.append(f"chain {cid}: {len(ph)} -> {target} phrases ({names} repeated)")
         if silent:
             st = open_chain(silence_chain)
-            have = phrases(st)
+            have = [p for p, _ in phrases(st)]
             if have and set(have) != {silence_phrase}:
                 raise M8UIError(f"chain {silence_chain} already holds phrases {have}; pass "
                                 f"silence_chain=<an unused chain id>")
@@ -1407,8 +1446,11 @@ class UI:
     def write_grid(self, cells: list[dict], expect_id: str | None = None) -> list[str]:
         """cells: [{"row": "0", "col": 0, "value": "C-4"}, ...] in the current view."""
         st = self.state()
-        if expect_id and st.header_id and st.header_id != expect_id.upper().zfill(2):
-            raise M8UIError(f"expected {st.view} {expect_id}, screen shows {st.header_id}")
+        # a view without an id (SONG) never matches: the caller expected a chain/phrase/
+        # table, so writing here would put its values in the wrong grid
+        if expect_id and st.header_id != expect_id.upper().zfill(2):
+            raise M8UIError(f"expected {expect_id}, screen shows {st.view}"
+                            + (f" {st.header_id}" if st.header_id else "") + "; nothing written")
         # check FX names first so nothing is half-written
         unknown = []
         for c in cells:
@@ -1583,6 +1625,137 @@ class UI:
                                   "new": got})
                     return got
         raise M8UIError(f"label '{label}' not on screen")
+
+    # ---- names (on-screen keyboard: hold EDIT on a character of a NAME field, the arrows
+    # move through a grid of characters, releasing EDIT types the highlighted one;
+    # OPTION+EDIT deletes the character under the cursor)
+    def _kbd_read(self):
+        rows, hl = self.m8.grid()
+        return parse_keyboard(rows, hl)
+
+    def _kbd_type(self, ch: str, max_taps: int = 30):
+        """Type `ch` at the name cursor through the on-screen keyboard."""
+        from .protocol import KEYS
+        k = None
+        try:
+            self.m8.controller(KEYS["EDIT"])
+            end = time.time() + 1.0
+            while time.time() < end:
+                time.sleep(self.m8.gap)
+                k = self._kbd_read()
+                if k is not None and k["cur"] is not None:
+                    break
+            if k is None or k["cur"] is None:
+                raise M8UIError("the on-screen keyboard didn't open (is the cursor on a "
+                                "NAME field?)")
+            pos = next(((a, b) for a, row in enumerate(k["grid"])
+                        for b, c in enumerate(row) if c == ch), None)
+            if pos is None:
+                chars = "".join(c for row in k["grid"] for c in row)
+                raise M8UIError(f"'{ch}' isn't on the M8's keyboard ({chars})")
+            orig = k["cur"]
+
+            def walk(goal):
+                nonlocal k
+                for _ in range(max_taps):
+                    if k["cur"] == goal:
+                        return True
+                    (a, b), (ca, cb) = goal, k["cur"]
+                    nr = len(k["grid"])
+                    if a != ca:     # rows and columns wrap around: take the short way
+                        key = "DOWN" if (a - ca) % nr <= (ca - a) % nr else "UP"
+                    else:
+                        key = "RIGHT" if (b - cb) % 10 <= (cb - b) % 10 else "LEFT"
+                    self._held_tap(key)
+                    new = self._kbd_read()
+                    end = time.time() + 0.5
+                    while (new is None or new["cur"] is None) and time.time() < end:
+                        time.sleep(0.02)        # caught the screen mid-redraw
+                        new = self._kbd_read()
+                    if new is None or new["cur"] is None:
+                        raise M8UIError("lost the on-screen keyboard while typing")
+                    k = new
+                return k["cur"] == goal
+            if not walk(pos):
+                walk(orig)          # releasing EDIT types the highlight: put it back
+                raise M8UIError(f"couldn't reach '{ch}' on the on-screen keyboard")
+        finally:
+            self.m8.controller(0)
+            time.sleep(self.m8.gap)
+
+    def _name_field(self, label: str):
+        """-> (state, screen row, first column, length) of the NAME field, cursor on it."""
+        st = self.state()
+        lab = label.upper()
+        ri = next((i for i, r in enumerate(st.rows)
+                   if len(r.tokens) > 1 and r.tokens[0].text.upper() == lab), None)
+        if ri is None:
+            raise M8UIError(f"no {label} field on this page ({st.view})")
+        # already somewhere in the field (a name with spaces is several tokens): stay
+        if st.cursor is None or st.rows[st.cursor[0]].screen_row != st.rows[ri].screen_row:
+            st = self._goto_xy(st, ri, 1)
+        y, x = st.rows[ri].screen_row, st.rows[ri].tokens[1].start
+        rows, _ = self.m8.grid()
+        # the field ends where a wide gap starts (a name can hold single spaces)
+        n = len(re.split(r"\s{3,}", rows[y][x:].rstrip())[0])
+        return st, y, x, n
+
+    def _name_text(self, y, x, n):
+        rows, _ = self.m8.grid()
+        return rows[y][x:x + n].ljust(n)
+
+    def _name_pos(self, y, x):
+        _, hl = self.m8.grid()
+        cols = sorted(c for r, c in hl if r == y and c >= x)
+        return cols[0] - x if cols else None
+
+    def set_name(self, text: str, label: str = "NAME") -> str:
+        """Type `text` into the NAME field on the current page (project, instrument...):
+        each character through the on-screen keyboard, then delete what is left of the
+        old name. -> the name as shown afterwards."""
+        text = str(text).upper()
+        bad = sorted(set(text) - KBD_CHARS)
+        if bad:
+            raise M8UIError(f"the M8 can't type {' '.join(repr(c) for c in bad)}; use "
+                            f"A-Z 0-9 space _ - + ! @ # $ % ^ & = ( )")
+        st, y, x, n = self._name_field(label)
+        if not n:
+            raise M8UIError(f"can't read the {label} field")
+        if len(text) > n:
+            raise M8UIError(f"'{text}' is longer than the {n} characters the M8 allows")
+        if not text.strip():
+            raise M8UIError("give a name with at least one visible character")
+        # to the first character
+        for _ in range(n):
+            if self._name_pos(y, x) == 0:
+                break
+            self.press("LEFT")
+        if self._name_pos(y, x) != 0:
+            raise M8UIError(f"couldn't put the cursor on the first character of {label}")
+        for i, ch in enumerate(text):
+            if i:
+                self.press("RIGHT")
+            shown = self._name_text(y, x, n)[i]
+            if shown != ch or ch == NAME_EMPTY:      # '-' also shows an empty character
+                self._kbd_type(ch)
+                shown = self._name_text(y, x, n)[i]
+                # a space shows as blank or as the empty-character dash
+                if shown != ch and not (ch == " " and shown in (" ", NAME_EMPTY)):
+                    raise M8UIError(f"character {i + 1} shows '{shown}', not '{ch}' "
+                                    f"(name now: {self._name_text(y, x, n).rstrip()})")
+        # clear the rest, from the end so a delete that shifts characters changes nothing
+        if len(text) < n:
+            self.press("RIGHT", n - len(text))
+            for i in range(n - 1, len(text) - 1, -1):
+                self.press("OPTION+EDIT")
+                if i > len(text):
+                    self.press("LEFT")
+        got = self._name_text(y, x, n)
+        if got[:len(text)] != text and got[:len(text)].replace(NAME_EMPTY, " ") != text:
+            raise M8UIError(f"the name shows '{got.rstrip()}', not '{text}'")
+        if got[len(text):].strip(NAME_EMPTY + " "):
+            raise M8UIError(f"the name shows '{got.rstrip()}': the old ending wasn't cleared")
+        return got.rstrip(NAME_EMPTY + " ") or got
 
     # ---- undo
     def undo(self, n: int = 1) -> list[str]:

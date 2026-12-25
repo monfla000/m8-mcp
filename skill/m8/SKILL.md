@@ -18,6 +18,7 @@ The user hears the M8 directly. Work in this order: **sketch → commit → list
 | Write a whole phrase | `m8_write_phrase(steps, track=…)` |
 | Write cells in any grid (song/chain/table) | `m8_write(cells, expect_id=…)` |
 | Lay out the whole song in one call | `m8_arrange(rows, start_row, bars)`: rows of chain ids per track, `"-"` = silent (empty chain, keeps the track in step), `"--"` clears, `""` leaves alone; chains are extended to `bars` phrases |
+| Song or instrument name | `m8_name("ACID-1")` (project NAME), `m8_name("BASS", view="INSTRUMENT")`; up to 12 of A-Z 0-9 space _ - + ! @ # $ % ^ & = ( ) |
 | Generate a phrase | `m8_pattern("acid", {"seed": 3, "root": "A-3"}, track=2, audition=True)` to hear it over MIDI, `write=True` to commit; kinds `drums` (Euclidean: hits, rotate, ratchet), `hats` (velocity groove + roll), `acid` (scale, slide, accent, octave). Same seed = same pattern |
 | Perform the song live (recorded) | `m8_perform(script, bars, bpm, start_row)`: events on bar numbers: mute/unmute/solo/unsolo tracks, clear, DJ-filter sweeps (`{"bar": 8, "do": "filter", "to": "30", "bars": 4}`). Max ~80 s; edits nothing, cleans up after |
 | Mix assistant | `m8_mixcheck({"1": "kick", "2": "bass", "3": "hat"}, row="05")`: solos and measures each track vs club targets relative to the kick and shows mixer changes; `apply=True` sets them and re-measures. Ask before applying to a mix the user already approved |
@@ -131,7 +132,7 @@ When a recipe sounds wrong, `m8_listen_tracks` the soloed track and adjust one p
 
 ## Safety
 
-- Never save, load, overwrite or delete projects/songs/files without asking the user. RENDER, BUNDLE, CLEAR UNUSED and NEW count too, and so do LOAD/SAVE on instrument, scale and MIDI SETTINGS (DEFAULTS) pages, SAMPLE LOAD, and SYSTEM → USB-DRIVE. The user sets the project NAME on the device; the tools can't type it.
+- Never save, load, overwrite or delete projects/songs/files without asking the user. RENDER, BUNDLE, CLEAR UNUSED and NEW count too, and so do LOAD/SAVE on instrument, scale and MIDI SETTINGS (DEFAULTS) pages, SAMPLE LOAD, and SYSTEM → USB-DRIVE. Name the song with `m8_name("MYSONG")` (types it through the on-screen keyboard; changes only the name in memory) before saving; ask the user which name they want.
 - Before big edits, `m8_snapshot("take")` (in memory, nothing saved). Recalling replaces the song, so ask first.
 - Before replacing existing content, tell the user what's there. `m8_undo` only covers edits made through the high-level tools, so be careful with raw `m8_press` edits.
 - If the screen stops making sense: `m8_redraw`, then `m8_view("SONG")`.
