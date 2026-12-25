@@ -754,6 +754,16 @@ class UI:
         ri, ci = st.cursor
         return st.cell(ri, ci)
 
+    def _read_when(self, ok, wait: float = 1.5):
+        """The cell under the cursor once ok(value) holds: the screen can lag behind the
+        keys. After `wait` seconds, whatever it shows then."""
+        end = time.time() + wait
+        while True:
+            got = self._read(self.state())
+            if ok(got) or time.time() > end:
+                return got
+            time.sleep(0.03)
+
     def set_value(self, value, row=None, col=None, journal=True, search_fx=False) -> str:
         if col is not None and not search_fx:
             st0 = self.state()            # check the value before moving the cursor
@@ -775,7 +785,7 @@ class UI:
 
         if target in EMPTY:
             self.press("EDIT+OPTION")
-            got = self._read(self.state())
+            got = self._read_when(lambda v: v in EMPTY)
             if got not in EMPTY:
                 raise M8UIError(f"tried to clear but cell shows {got}")
             if journal:
@@ -790,10 +800,10 @@ class UI:
             return got
         if kind == "note" and cur == "OFF":      # a note-off can't be stepped: clear it
             self.press("EDIT+OPTION")
-            cur = self._read(self.state())
+            cur = self._read_when(lambda v: v in EMPTY)
         if kind != "fx" and (cur in EMPTY or cur is None):
             self.press("EDIT")
-            cur = self._read(self.state())
+            cur = self._read_when(lambda v: v not in EMPTY and v is not None)
             if cur in EMPTY:
                 raise M8UIError("EDIT didn't insert a value here (not editable?)")
             inserted = True
@@ -830,7 +840,7 @@ class UI:
         if cur not in EMPTY and cur is not None:
             self.press("EDIT+OPTION")
         self.press("OPTION+EDIT")
-        got = self._read(self.state())
+        got = self._read_when(lambda v: v == "OFF")
         if got != "OFF":
             raise M8UIError(f"note-off didn't appear (cell shows {got})")
         return got
@@ -880,7 +890,7 @@ class UI:
                 # learn the large step size from one press
                 d = "UP" if diff > 0 else "DOWN"
                 self.press("EDIT+" + d)
-                new = value_int(kind, self._read(self.state()))
+                new = value_int(kind, self._read_when(lambda v: v != cur, 0.5))
                 step = abs((new or c) - c)
                 if step > 1:
                     self.large[kind] = step
@@ -893,7 +903,7 @@ class UI:
                 self.press("EDIT+" + ("UP" if sign > 0 else "DOWN"), n_big)
             if rest:
                 self.press("EDIT+" + ("RIGHT" if sign > 0 else "LEFT"), rest)
-            new = self._read(self.state())
+            new = self._read_when(lambda v: value_int(kind, v) == tgt, 0.5)
             if new == cur:
                 # the M8 can swallow the first EDIT+direction right after an EDIT tap
                 # (seen on fw 6.6.2 in CHAIN view): try once more before giving up
@@ -1191,7 +1201,7 @@ class UI:
                             f"lists: {' '.join(got)}). The cell was left as it was.")
         if cur in EMPTY or cur is None:
             self.press("EDIT")
-            cur = self._read(self.state())
+            cur = self._read_when(lambda v: v not in EMPTY and v is not None)
             if cur in EMPTY:
                 raise M8UIError("EDIT didn't insert a value here (not editable?)")
         return self._set_fx_walk(target, cur)

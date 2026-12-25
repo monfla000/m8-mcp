@@ -417,7 +417,7 @@ def m8_pattern(kind: str, options: dict | None = None, track: int | None = None,
             raise M8UIError("write needs track")
         ui.open_phrase(track, song_row, chain_row)
         n = ui.write_grid(ui.phrase_cells(steps))
-        out[0] += f"\nwritten to PHRASE {ui.state().header_id} ({len(n)} cells)"
+        out[0] += f"\nwritten to PHRASE {ui.state().header_id} ({_wrote(n)})"
     return out
 
 
@@ -554,6 +554,12 @@ def m8_open_phrase(track: int, song_row: str = "00", chain_row: str = "0") -> st
     return json.dumps(ui.open_phrase(track, song_row, chain_row).to_dict(), indent=1)
 
 
+def _wrote(report: list[str]) -> str:
+    """"wrote N cells", and what is left if write_grid ran out of time."""
+    left = [r for r in report if r.startswith("STOPPED")]
+    return "\n".join([f"wrote {len(report) - len(left)} cells"] + left)
+
+
 @mcp.tool()
 @ui_tool
 def m8_write_phrase(steps: list[dict], track: int | None = None, song_row: str = "00",
@@ -571,7 +577,7 @@ def m8_write_phrase(steps: list[dict], track: int | None = None, song_row: str =
         raise M8UIError(f"not in PHRASE view (in {st.view}); pass track= or open a phrase")
     note = songread.usage_note(ui, "PHRASE", st.header_id)
     out = ui.write_grid(ui.phrase_cells(steps))
-    return f"PHRASE {ui.state().header_id}: wrote {len(out)} cells{note}\n" + m8.text()
+    return f"PHRASE {ui.state().header_id}: {_wrote(out)}{note}\n" + m8.text()
 
 
 @mcp.tool()

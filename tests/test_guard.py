@@ -307,3 +307,23 @@ def test_set_refuses_browsers_and_prompts(dev):
     fake.sent.clear()
     assert "refused" in srv.m8_set("")
     assert not any(m & EDIT for m in fake.masks())
+
+
+def test_cell_edits_wait_for_a_slow_screen(dev):
+    """On a busy machine the screen can lag behind the keys (macOS CI): an inserted value
+    was missed, reported as an error and left behind in the song."""
+    fake, m8, ui = dev
+    ui.open_phrase(1)
+    m8.wait_quiet()
+    fake.lag = 0.3
+    assert ui.set_value("E-4", row="0", col=0) == "E-4"
+    assert ui.set_value("", row="0", col=0) in ("---", "--")
+    assert ui.set_value("OFF", row="0", col=0) == "OFF"
+
+
+def test_an_unfinished_write_says_so(dev):
+    """m8_write_phrase counted the "STOPPED" line as a cell and looked complete."""
+    fake, m8, ui = dev
+    ui.time_budget = -1
+    out = srv.m8_write_phrase([{"step": 0, "note": "C-4"}, {"step": 4, "note": "E-4"}], track=1)
+    assert "wrote 1 cells" in out and "STOPPED" in out and "4:0=E-4" in out
