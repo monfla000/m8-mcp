@@ -757,6 +757,27 @@ def test_set_name_types_and_shortens(rig):
     assert "".join(c or "-" for c in fake.name) == "ACID-1------"
 
 
+def test_set_name_waits_for_a_slow_screen(rig, monkeypatch):
+    # after EDIT is released, the keyboard can stay on screen for a few more reads
+    from m8_mcp.ui import parse_keyboard
+    fake, m8, ui = rig
+    ui.goto_view("PROJECT")
+    real, last, late = m8.grid, [None], [0]
+
+    def slow_grid():
+        g = real()
+        if parse_keyboard(*g) is not None:
+            last[0], late[0] = g, 4
+        elif late[0]:
+            late[0] -= 1
+            return last[0]
+        return g
+    monkeypatch.setattr(m8, "grid", slow_grid)
+    assert ui.set_name("A B-1") == "A B-1"
+    assert ui.set_name("C") == "C"
+    assert "".join(c or "-" for c in fake.name) == "C-----------"
+
+
 def test_keyjazz_never_writes_into_the_phrase(rig, monkeypatch):
     import m8_mcp.server as srv
     fake, m8, ui = rig

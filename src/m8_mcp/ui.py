@@ -1769,9 +1769,16 @@ class UI:
             shown = self._name_text(y, x, n)[i]
             if shown != ch or ch == NAME_EMPTY:      # '-' also shows an empty character
                 self._kbd_type(ch)
-                shown = self._name_text(y, x, n)[i]
                 # a space shows as blank or as the empty-character dash
-                if shown != ch and not (ch == " " and shown in (" ", NAME_EMPTY)):
+                ok = (" ", NAME_EMPTY) if ch == " " else (ch,)
+                end = time.time() + 2.0
+                while True:         # the keyboard can stay on screen a moment longer
+                    closed = self._kbd_read() is None
+                    shown = self._name_text(y, x, n)[i]
+                    if (closed and shown in ok) or time.time() > end:
+                        break
+                    time.sleep(0.02)
+                if not closed or shown not in ok:
                     raise M8UIError(f"character {i + 1} shows '{shown}', not '{ch}' "
                                     f"(name now: {self._name_text(y, x, n).rstrip()})")
             else:
