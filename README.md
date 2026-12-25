@@ -13,7 +13,7 @@ m8-mcp is an [MCP](https://modelcontextprotocol.io) server. It reads the M8's sc
 - **Builds songs:** a one-call arrangement tool, pattern generators (Euclidean drums, hats with groove, 303-style acid lines) and named instrument recipes.
 - **Performs and mixes:** scripted live takes (mute, solo and DJ-filter moves on bar numbers, recorded), and a mix assistant that solos each track, measures it and sets mixer levels.
 
-It is careful with your files. It never saves, loads or deletes a project unless you ask, and the included skill tells Claude to ask first.
+It is careful with your files. The included skill tells Claude never to save, load or delete a project without asking you, and a key guard backs that up: the raw key tools (`m8_press`, `m8_hold`) refuse EDIT on LOAD, SAVE, NEW, RENDER, BUNDLE, CLEAR, USB-DRIVE and DEFAULTS, in file browsers and prompts, on the SYSTEM page, on pages they don't know, and for SHIFT+EDIT in the MIXER (snapshot recall). Claude can pass `allow_dangerous=True` once you have agreed to an action. The guard stops accidents; it can't stop a model that sets the flag without asking.
 
 > Not affiliated with or endorsed by Dirtywave. "M8" is Dirtywave's product; this is an independent tool that talks to it over its documented USB interfaces.
 
@@ -49,7 +49,7 @@ Then ask Claude something like *"make an acid track at 132 BPM"* or *"the hats a
 | Play | `m8_play` `m8_keyjazz` `m8_mute_solo` `m8_live` `m8_perform` |
 | Listen and mix | `m8_listen` `m8_listen_tracks` `m8_compare` `m8_reference` `m8_mixcheck` |
 | MIDI | `m8_midi_play` `m8_midi_cc` `m8_midi_stop` |
-| Raw keys | `m8_press` `m8_hold` |
+| Raw keys | `m8_press` `m8_hold` (guarded, see above) |
 
 State is kept in `~/m8-mcp/.state`, or in `M8_STATE_DIR` if set: the undo journal, saved recipes, a log and every recording as WAV.
 

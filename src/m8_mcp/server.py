@@ -35,8 +35,8 @@ os.environ.setdefault("MPLCONFIGDIR", str(STATE / "matplotlib"))
 
 import numpy as np
 
-from . import ears, midi
-from .protocol import M8
+from . import ears, guard, midi
+from .protocol import KEYS, M8, parse_combo
 from .ui import UI, M8UIError
 
 import threading
@@ -48,7 +48,8 @@ DEVICE = threading.RLock()      # tool calls may run concurrently; the M8 is one
 INSTRUCTIONS = """Live control of a Dirtywave M8 tracker; the user hears it directly.
 Prefer the high-level tools: m8_state (structured screen), m8_view, m8_open_phrase,
 m8_write_phrase / m8_write, m8_set, m8_set_param, m8_undo. They press the buttons and
-verify every value. Use m8_press only for things they don't cover.
+verify every value. Use m8_press only for things they don't cover; it refuses EDIT on
+LOAD, SAVE, NEW and the like (allow_dangerous only after the user agreed to that action).
 Sketch ideas with m8_midi_play (instant), commit good ones with m8_write_phrase.
 Listen with m8_listen / m8_listen_tracks / m8_compare; also ask the user how it sounds.
 Never save, load or delete projects without asking the user. Load the m8 skill for details."""
@@ -163,24 +164,88 @@ def m8_state() -> str:
     return json.dumps(ui.state().to_dict(), indent=1)
 
 
+class _Guard:
+    """Checks each raw key of one m8_press / m8_hold call on a fresh screen."""
+
+    def __init__(self, tool: str):
+        self.tool, self.sent, self.last, self.at, self.quick = tool, 0, 0, 0.0, False
+
+    def sending(self, combo: str):
+        self.sent, self.last, self.at = self.sent + 1, parse_combo(combo), time.time()
+
+    def _screen(self):
+        """The screen once it shows the result of the last key. A stale one could hide
+        that the cursor is now on SAVE."""
+        st = ui.state()
+        # EDIT twice is a double tap (new chain, deep clone), which the M8 times: in the
+        # song/chain/phrase grids the first EDIT opens no page, so one read will do
+        if self.last & KEYS["EDIT"] and st.view in ("SONG", "CHAIN", "PHRASE") and not self.quick:
+            self.quick = True
+            return st
+        self.quick = False
+        end = self.at + 0.3
+        while self.last and time.time() < end and m8.screen.content_updated < self.at:
+            time.sleep(0.01)
+        end = time.time() + 1.5
+        st = ui.state()
+        while time.time() < end:                    # two equal reads, 0.1 s apart
+            time.sleep(0.1)
+            st, old = ui.state(), st
+            if (st.title, st.cursor, st.cursor_label()) == (old.title, old.cursor,
+                                                            old.cursor_label()):
+                return st
+        raise M8UIError(f"refused: the screen doesn't settle. {self.sent} keys were sent "
+                        f"before this one, nothing after.")
+
+    def check(self, combo: str, held: str = ""):
+        chord = parse_combo(combo) | (parse_combo(held) if held else 0)
+        if not chord & KEYS["EDIT"]:
+            return
+        why = guard.check(self._screen(), combo, held)
+        if why:
+            raise M8UIError(
+                f"refused {held + ' + ' if held else ''}{combo}: {why}. {self.sent} keys were "
+                f"sent before it, and nothing after. Ask the user first; only if they agree to "
+                f"exactly this action, call {self.tool} with allow_dangerous=True.")
+
+
 @mcp.tool()
 @ui_tool
-def m8_press(keys: list[str], repeat: int = 1) -> str:
-    """Tap buttons/combos, e.g. ["SHIFT+UP", "DOWN", "EDIT+RIGHT"]. Returns the screen."""
+def m8_press(keys: list[str], repeat: int = 1, allow_dangerous: bool = False) -> str:
+    """Tap buttons/combos, e.g. ["SHIFT+UP", "DOWN", "EDIT+RIGHT"]. Returns the screen.
+    EDIT is refused where it could load, save, wipe or recall something (LOAD, SAVE, NEW,
+    RENDER, CLEAR..., file browsers, prompts, SYSTEM, unknown pages, SHIFT+EDIT in MIXER).
+    allow_dangerous=True skips that check: set it only after the user agreed to that
+    exact action, and send only the keys for it."""
+    for k in keys:
+        parse_combo(k)                      # a typo stops the call before any key is sent
+    g = _Guard("m8_press")
     for _ in range(max(1, repeat)):
         for k in keys:
+            if not allow_dangerous:
+                g.check(k)
+            g.sending(k)
             m8.press(k)
     return m8.text()
 
 
 @mcp.tool()
 @ui_tool
-def m8_hold(held: str, taps: list[str]) -> str:
+def m8_hold(held: str, taps: list[str], allow_dangerous: bool = False) -> str:
     """Hold a key (or chord, e.g. "EDIT" or "SHIFT+OPTION"), tap `taps` while it stays
     down, and return the screen BEFORE and AFTER releasing it. For hold-style M8 actions,
     e.g. m8_hold("EDIT", ["DOWN", "RIGHT"]) on an FX command cell opens the Effect Help
-    view, moves the highlight and inserts that command on release."""
-    held_text = m8.hold(held, taps, peek=m8.text)
+    view, moves the highlight and inserts that command on release.
+    EDIT is refused in the same places as in m8_press; allow_dangerous=True skips that
+    check: set it only after the user agreed to that exact action."""
+    for k in [held, *taps]:
+        parse_combo(k)
+    g = _Guard("m8_hold")
+
+    def check(combo, down):
+        g.check(combo, down)
+        g.sending(combo)
+    held_text = m8.hold(held, taps, peek=m8.text, check=None if allow_dangerous else check)
     return f"--- while holding {held}:\n{held_text}\n--- after release:\n{m8.text()}"
 
 

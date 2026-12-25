@@ -33,7 +33,7 @@ The user hears the M8 directly. Work in this order: **sketch → commit → list
 | Clone a chain / phrase / instrument | `m8_clone(row, col)`; `deep=True` on a SONG cell also copies the chain's phrases (for variations that don't change the original) |
 | Hold-style key actions | `m8_hold("EDIT", ["DOWN", ...])` (screen while held + after) |
 | Undo your edits / see them | `m8_undo(n)` (n = tool calls, a whole phrase write is one), `m8_journal`. Undo stops at edits made to another song (after NEW/LOAD or a different project NAME) |
-| Buttons for anything else | `m8_press([...])` |
+| Buttons for anything else | `m8_press([...])` (refuses EDIT on LOAD, SAVE, NEW, browsers, prompts...) |
 | Play / stop | `m8_play(action="play")` (song from the song cursor row; `song=False` = current view), `m8_play(action="stop")`; plain `m8_play()` toggles |
 | Try an idea without editing | `m8_midi_play(events, bpm, loops, sync, listen=True, label)` |
 | Listen to the mix | `m8_listen(seconds, label, bpm)` (every recording is saved as WAV in `.state/recordings`) |
@@ -133,6 +133,7 @@ When a recipe sounds wrong, `m8_listen_tracks` the soloed track and adjust one p
 ## Safety
 
 - Never save, load, overwrite or delete projects/songs/files without asking the user. RENDER, BUNDLE, CLEAR UNUSED and NEW count too, and so do LOAD/SAVE on instrument, scale and MIDI SETTINGS (DEFAULTS) pages, SAMPLE LOAD, and SYSTEM → USB-DRIVE. Name the song with `m8_name("MYSONG")` (types it through the on-screen keyboard; changes only the name in memory) before saving; ask the user which name they want.
+- `m8_press` and `m8_hold` refuse EDIT where it could load, save, wipe or recall something. A refusal means: stop and ask the user. Pass `allow_dangerous=True` only after they agreed to that exact action, with only the keys for it; never to get past an unknown page.
 - Before big edits, `m8_snapshot("take")` (in memory, nothing saved). Recalling replaces the song, so ask first.
 - Before replacing existing content, tell the user what's there. `m8_undo` only covers edits made through the high-level tools, so be careful with raw `m8_press` edits.
 - If the screen stops making sense: `m8_redraw`, then `m8_view("SONG")`.

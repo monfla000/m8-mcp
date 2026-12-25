@@ -435,20 +435,26 @@ class M8:
         self.controller(0)
         time.sleep(gap)
 
-    def hold(self, held: str, taps: list[str], peek=None):
+    def hold(self, held: str, taps: list[str], peek=None, check=None):
         """Hold the `held` key(s), tap each of `taps` while they stay down, call peek()
         (e.g. to read the screen) before letting go, then release everything.
         The M8 manual uses this for the Effect Help view: hold EDIT, tap DOWN to open it,
-        move with the arrows, release EDIT to insert the highlighted command."""
+        move with the arrows, release EDIT to insert the highlighted command.
+        check(combo, held) runs before the held chord and before each tap; if it raises,
+        nothing more is pressed and the keys are released."""
         m = 0
         out = None
         try:
+            if check is not None:
+                check(held, "")
             for k in held.upper().replace(" ", "").split("+"):   # press in the order given
                 m |= parse_combo(k)
                 self.controller(m)
                 time.sleep(self.gap)
             for t in taps:
                 k = parse_combo(t)
+                if check is not None:
+                    check(t, held)
                 self.controller(m | k)
                 time.sleep(self.gap)
                 self.controller(m)

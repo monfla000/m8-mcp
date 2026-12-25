@@ -750,6 +750,7 @@ class UI:
             if k0 == "fx":
                 self._check_fx(normalize("fx", value))
         st = self.goto(row, col) if (row is not None or col is not None) else self.state()
+        self._refuse_action(st)
         ri, ci = st.cursor
         kind = self.kind_of(st, ci)
         target = normalize(kind, value)
@@ -803,6 +804,15 @@ class UI:
         if journal:
             self._record(entry)
         return got
+
+    @staticmethod
+    def _refuse_action(st):
+        """Setting a value presses EDIT: never on LOAD, SAVE, NEW... or in a prompt."""
+        from . import guard
+        item = guard.action_item(st)
+        if item or guard.is_dialog(st):
+            raise M8UIError(f"refused: {item or st.title} is an action, not a value. "
+                            f"Nothing was changed.")
 
     def _set_note_off(self, cur):
         """M8 manual: OPTION+EDIT on an empty note cell inserts a note-off."""
@@ -1639,6 +1649,7 @@ class UI:
                         if not pos:
                             raise
                         st2 = self._goto_xy(now, *pos[0])
+                    self._refuse_action(st2)
                     cur = self._read(st2)
                     if NOTE_RE.match(cur or ""):
                         kind = "note"

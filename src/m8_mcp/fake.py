@@ -37,6 +37,13 @@ HELP = [("SEQUENCER FX", _rows(_SEQ, 8)), ("CURRENT INSTRUMENT", _rows(_INST, 8)
 # on-screen keyboard (hold EDIT on a NAME character), fw 6.6.4 ABC layout
 KBD = ["1234567890", "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ _-+", "!@#$%^&=()"]
 NOTE_OFF = -1
+# PROJECT page rows below the NAME: label and the items the cursor can be on (fw 6.6.4)
+PROJECT_ITEMS = [("PROJECT", ["LOAD", "SAVE", "NEW"]), ("EXPORT/SHARE", ["RENDER", "BUNDLE"]),
+                 ("CLEAR UNUSED", ["PHRASES", "INST/TBL"]), ("SYSTEM", ["SETTINGS", "USB-DRIVE"])]
+# pages an item opens: title and lines (the first line has the cursor)
+OPENS = {"LOAD": ["LOAD PROJECT", "/..", "/SONGS"],
+         "SAVE": ["SELECT SAVE DIRECTORY", "SAVE TO /SONGS", "/.."],
+         "SETTINGS": ["SYSTEM SETTINGS", "FONT 01", "DEFAULTS LOAD"], "RENDER": ["RENDER", "START 00"]}
 NOTES = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"]
 
 
@@ -56,7 +63,11 @@ class FakeM8:
                      "TEMPO": 124.0}
         self.view = "SONG"
         self.cur = {"SONG": [0, 0], "CHAIN": [0, 0], "PHRASE": [0, 0], "INSTRUMENT": [0, 1],
-                    "PROJECT": [0, 0]}          # PROJECT: [_, character of NAME]
+                    "PROJECT": [1, 0],          # [row, character of NAME or item]
+                    "MIXER": [0, 0], "PAGE": [0, 0]}
+        self.page = None       # open sub-page (browser, prompt...): its lines
+        self.message = None    # message at the bottom of the screen
+        self.actions = []      # items confirmed with EDIT, snapshot take/recall
         self.name = [None] * 12
         self.kbd = None        # open on-screen keyboard: [row, col]
         self.kbd_last = [0, 0]
@@ -165,9 +176,15 @@ class FakeM8:
                         dc = {"LEFT": -1, "RIGHT": 1}.get(name, 0)
                         self.kbd = [(r + dr) % len(KBD), (c + dc) % 10]
                     elif self.view == "PROJECT" and not held:
-                        p = self.cur["PROJECT"][1]
-                        p += {"LEFT": -1, "RIGHT": 1}.get(name, 0)
-                        self.cur["PROJECT"][1] = max(0, min(len(self.name) - 1, p))
+                        r, c = self.cur["PROJECT"]
+                        if name in ("UP", "DOWN"):
+                            r = max(0, min(1 + len(PROJECT_ITEMS), r + (1 if name == "DOWN" else -1)))
+                            c = 0
+                        n = 1 if r == 0 else len(self.name) if r == 1 else len(PROJECT_ITEMS[r - 2][1])
+                        c += {"LEFT": -1, "RIGHT": 1}.get(name, 0)
+                        self.cur["PROJECT"] = [r, max(0, min(n - 1, c))]
+                    elif self.view in ("MIXER", "PAGE") and not held & KEYS["SHIFT"]:
+                        pass
                     elif held & KEYS["SHIFT"]:
                         self._shift(name)
                     elif held & KEYS["EDIT"]:
@@ -178,17 +195,25 @@ class FakeM8:
                         self._move(name)
             if pressed & KEYS["OPTION"] and held & KEYS["EDIT"]:
                 r, c = self.cur[self.view]
-                if self.view not in ("INSTRUMENT", "PROJECT"):
+                if self.view not in ("INSTRUMENT", "PROJECT", "MIXER", "PAGE"):
                     self._put(r, c, None)
                 self.used_dir = True
             if pressed & KEYS["PLAY"] and held & KEYS["OPTION"]:
                 self.solo = self.cur["SONG"][1]
                 self.used_dir = True
-            if pressed & KEYS["EDIT"] and held & KEYS["OPTION"] and self.view == "PROJECT":
+            on_name = self.view == "PROJECT" and self.cur["PROJECT"][0] == 1
+            if pressed & KEYS["OPTION"] and not held and self.view == "PAGE":
+                self.view, self.page = "PROJECT", None          # back
+            if self.view == "MIXER" and held & KEYS["SHIFT"] and pressed & (KEYS["EDIT"] | KEYS["OPTION"]):
+                take = pressed & KEYS["OPTION"]
+                self.actions.append("TAKE" if take else "RECALL")
+                self.message = f"{'STORED' if take else 'RECALLED'} SONG SNAPSHOT"
+                self.used_dir = True
+            elif pressed & KEYS["EDIT"] and held & KEYS["OPTION"] and on_name:
                 p = self.cur["PROJECT"][1]          # delete: the others stay in place
                 self.name[p] = None
                 self.used_dir = True
-            elif pressed & KEYS["EDIT"] and self.view == "PROJECT" and not held:
+            elif pressed & KEYS["EDIT"] and on_name and not held:
                 ch = self.name[self.cur["PROJECT"][1]]
                 self.kbd = next(([r, row.index(ch)] for r, row in enumerate(KBD)
                                  if ch is not None and ch in row), list(self.kbd_last))
@@ -226,9 +251,12 @@ class FakeM8:
         elif d == "DOWN":
             r = min(rows - 1, r + 1)
         elif d == "LEFT":
-            c = max(0, c - 1) if self.view != "INSTRUMENT" else c
+            c = max(0, c - 1) if self.view != "INSTRUMENT" else max(1, c - 1)
         elif d == "RIGHT":
-            c = min(cols - 1, c + 1) if self.view != "INSTRUMENT" else c
+            # INSTRUMENT: LOAD and SAVE stand right of the TYPE value
+            c = min(cols - 1, c + 1) if self.view != "INSTRUMENT" else min(3, c + 1) if r == 0 else 1
+        if self.view == "INSTRUMENT" and r:
+            c = 1
         self.cur[self.view] = [r, c]
         if self.view == "SONG":
             if r < self.top:
@@ -242,8 +270,13 @@ class FakeM8:
             self.view = "PROJECT"
         elif (self.view, d) == ("PROJECT", "DOWN"):
             self.view = "SONG"
-        elif self.view == "PROJECT":
+        elif self.view in ("PROJECT", "PAGE"):
             pass
+        elif (self.view, d) in (("CHAIN", "DOWN"), ("PHRASE", "DOWN")):
+            self.view, self.message = "MIXER", None
+        elif self.view == "MIXER":
+            if d == "LEFT":
+                self.view = "SONG"
         elif d == "RIGHT":
             if self.view == "SONG" and self.song[r][c] is not None:
                 self.chain_id = self.song[r][c]
@@ -276,8 +309,24 @@ class FakeM8:
         rows = HELP[sec][1]
         self.help = [sec, r, min(c, len(rows[r]) - 1)]
 
+    def _action(self, item):
+        self.actions.append(item)
+        if item in OPENS:
+            self.view, self.page = "PAGE", OPENS[item]
+
     def _edit_tap(self):
         r, c = self.cur[self.view]
+        if self.view in ("MIXER", "PAGE"):
+            if self.view == "PAGE":
+                self.actions.append(self.page[1])
+            return
+        if self.view == "PROJECT":
+            if r > 1:
+                self._action(PROJECT_ITEMS[r - 2][1][c])
+            return
+        if self.view == "INSTRUMENT" and c > 1:
+            self.actions.append(("", "", "LOAD", "SAVE")[c])
+            return
         k = self._kind(c)
         v = self._get(r, c)
         now = time.time()
@@ -300,6 +349,8 @@ class FakeM8:
 
     def _edit_dir(self, d):
         r, c = self.cur[self.view]
+        if self.view in ("PROJECT", "MIXER", "PAGE") or (self.view == "INSTRUMENT" and c > 1):
+            return
         k = self._kind(c)
         v = self._get(r, c)
         if self.view == "INSTRUMENT":
@@ -364,8 +415,20 @@ class FakeM8:
             name = "".join(ch or " " for ch in self.name[:used]).ljust(len(self.name), "-")
             out.append(("PROJECT", None))
             out.append(("", None))
-            out.append((f"TEMPO        {self.inst['TEMPO']:06.2f}", None))
-            out.append((f"NAME         {name}", (max(13, 12 + c0), 14 + c0)))
+            out.append((f"TEMPO        {self.inst['TEMPO']:06.2f}", (13, 19) if r0 == 0 else None))
+            out.append((f"NAME         {name}", (max(13, 12 + c0), 14 + c0) if r0 == 1 else None))
+            for i, (label, items) in enumerate(PROJECT_ITEMS):
+                x = 13 + sum(len(t) + 1 for t in items[:c0])
+                out.append((f"{label:<13}{' '.join(items)}",
+                            (x, x + len(items[c0])) if r0 == i + 2 else None))
+            return out
+        if self.view == "PAGE":
+            out.append((self.page[0], None))
+            out.append(("", None))
+            return out + [(t, (0, len(t)) if i == 0 else None) for i, t in enumerate(self.page[1:])]
+        if self.view == "MIXER":
+            out += [("MIXER", None), ("", None), ("SPEAKER VOL DF", (12, 14)),
+                    (" ".join(["E0"] * 8), None), (self.message or "", None)]
             return out
         if self.help is not None:
             sec, hr, hc = self.help
@@ -412,8 +475,9 @@ class FakeM8:
             out.append(("INST. 00", None))
             for i, (k, v) in enumerate(self.inst.items()):
                 val = v if isinstance(v, str) else (f"{v:06.2f}" if isinstance(v, float) else f"{v:02X}")
-                text = f"{k:<8}{val}"
-                out.append((text, (8, 8 + len(val)) if i == r0 else None))
+                text = f"{k:<8}{val}" + (" LOAD SAVE" if i == 0 else "")
+                x, w = (8, len(val)) if c0 < 2 else (9 + len(val) + 5 * (c0 - 2), 4)
+                out.append((text, (x, x + w) if i == r0 else None))
         return out
 
     def _render(self):
