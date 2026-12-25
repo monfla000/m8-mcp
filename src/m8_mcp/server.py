@@ -745,12 +745,14 @@ def m8_play(song: bool = True, action: str = "toggle") -> str:
         if playing is False:
             return "already stopped"
         if _is_live():
-            # PLAY in the live song view cues the chain under the cursor again; in the
-            # mixer it stops all tracks
-            ui.goto_view("MIXER")
+            # PLAY in the live song view cues the chain under the cursor again (and in the
+            # mixer it doesn't stop reliably): leave LIVE mode, stop all, go back to it
+            m8.press("SHIFT+LEFT")
+            if _is_live():
+                raise M8UIError("couldn't leave LIVE mode to stop; still playing")
             m8.press("PLAY")
             time.sleep(0.3)
-            ui.goto_view("SONG")
+            m8.press("SHIFT+LEFT")
             return "stopped" if not _is_playing() else "ERROR: still playing\n" + m8.text()
         m8.press("PLAY")
         time.sleep(0.3)

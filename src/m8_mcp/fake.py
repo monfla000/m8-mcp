@@ -324,6 +324,8 @@ class FakeM8:
                 self.playing.pop(c, None)
             elif self.song[r][c] is not None:
                 self.playing[c] = r
+        elif self.live and self.view == "MIXER":    # fw 6.6.4: doesn't stop the tracks
+            self.playing.update({t: r for t in range(8) if self.song[r][t] is not None})
         elif self.playing:
             self.playing = {}
         else:
