@@ -847,3 +847,35 @@ def test_acid_pentatonic_favours_the_fifth():
     n = Counter((P.note_num(s["note"]) - P.note_num("A-3")) for seed in range(200)
                 for s in P.acid(seed=seed, scale="minor_pent", octave=0, density=1))
     assert n[7] > n[10] and n[7] > n[3] and set(n) <= set(P.SCALES["minor_pent"])
+
+
+BUSY_WIN = "could not open port 'COM5': PermissionError(13, 'Access is denied.', None, 5)"
+
+
+@pytest.mark.parametrize("platform,error,busy", [
+    ("win32", BUSY_WIN, True),
+    ("linux", "[Errno 16] could not open port /dev/ttyACM0: Device or resource busy", True),
+    # on Linux "permission denied" means the user isn't in the dialout group
+    ("linux", "[Errno 13] could not open port /dev/ttyACM0: Permission denied", False),
+    ("win32", "could not open port 'COM5': FileNotFoundError(2, 'not found', None, 2)", False)])
+def test_busy_port_says_who_to_close(monkeypatch, platform, error, busy):
+    import serial
+    import m8_mcp.protocol as proto
+    import m8_mcp.server as srv
+
+    def refuse(*a, **k):
+        raise serial.SerialException(error)
+    monkeypatch.setattr(serial, "Serial", refuse)
+    monkeypatch.setattr(proto.sys, "platform", platform)
+    monkeypatch.setattr(srv, "m8", M8())
+    monkeypatch.setattr(srv, "ui", UI(srv.m8))
+    monkeypatch.delenv("M8_FAKE", raising=False)
+    monkeypatch.setattr(srv, "_transport", lambda port=None: proto.SerialTransport("COM5"))
+    for call in (srv.m8_connect, srv.m8_state):         # by hand and on demand
+        with pytest.raises(Exception) as e:
+            call()
+        assert ("Another program is using the M8 (Claude Code, the Claude desktop app or m8c). "
+                "Close it there first." in str(e.value)) == busy
+        if not busy:
+            assert error in str(e.value)
+        assert not srv.m8.connected

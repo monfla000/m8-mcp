@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -238,6 +239,19 @@ class Screen:
 
 # -------------------------------------------------------------- transport --
 
+PORT_BUSY = ("Another program is using the M8 (Claude Code, the Claude desktop app or m8c). "
+             "Close it there first.")
+
+
+def _port_busy(e: Exception) -> bool:
+    """Is this the error for a port that another program holds? Windows reports that as
+    "access denied"; elsewhere that means missing permissions, and busy is EBUSY."""
+    text = str(e)
+    if sys.platform == "win32":
+        return "PermissionError(13" in text
+    return getattr(e, "errno", None) == 16 or "Errno 16" in text
+
+
 class SerialTransport:
     def __init__(self, port: str | None = None):
         import serial
@@ -252,7 +266,12 @@ class SerialTransport:
         self.name = port
         # write_timeout: if the M8 stops reading, a write fails instead of hanging the
         # whole server forever (seen once: every tool call blocked, CPU idle)
-        self.ser = serial.Serial(port, 115200, timeout=0.05, write_timeout=2.0)
+        try:
+            self.ser = serial.Serial(port, 115200, timeout=0.05, write_timeout=2.0)
+        except serial.SerialException as e:
+            if _port_busy(e):
+                raise RuntimeError(PORT_BUSY) from e
+            raise
         self.ser.reset_input_buffer()
 
     def read(self) -> bytes:
