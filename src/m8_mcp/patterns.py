@@ -97,7 +97,9 @@ def acid(seed: int = 1, root: str = "A-3", scale: str = "minor", density: float 
     r = note_num(root)
     deg = SCALES[scale]
     # weighted pitch choices: root heavy, then fifth, seventh/third, the rest
-    pool = [0] * 6 + [deg[4] if len(deg) > 4 else 7] * 3 + [deg[-1]] * 2 + [deg[2]] * 2 + deg[1:]
+    # (by interval, not position: in a pentatonic scale the 5th entry is the seventh)
+    third = next(d for d in deg if d in (3, 4))
+    pool = [0] * 6 + [7] * 3 + [deg[-1]] * 2 + [third] * 2 + deg[1:]
     out, prev = [], None
     for i in range(16):
         on = i == 0 or rnd.random() < density

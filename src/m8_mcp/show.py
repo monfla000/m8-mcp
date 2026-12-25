@@ -230,6 +230,7 @@ def measure_tracks(ui, m8, tracks, seconds, row="00"):
     return res
 
 
+SILENT_LUFS = -60.0
 DB_PER_UNIT = 0.243   # measured on fw 6.6.4: B0->D4 +8.9 dB, E0->7B -24.2, E0->72 -26.5
 
 
@@ -247,6 +248,13 @@ def plan(levels: dict, roles: dict, vols: list, anchor: int | None = None,
         raise M8UIError(f"no known roles; use: {', '.join(sorted(ROLE_TARGETS))}")
     if anchor is None:
         anchor = next((t for t, r in known.items() if r == "kick"), next(iter(known)))
+    if anchor not in known:
+        raise M8UIError(f"anchor track {anchor} needs a measured level and a known role "
+                        f"({', '.join(sorted(ROLE_TARGETS))})")
+    if levels[anchor][0] < SILENT_LUFS:
+        raise M8UIError(f"the anchor (track {anchor}, {known[anchor]}) is silent in this section, "
+                        "so there is nothing to compare with; no mixer changes. Pick a row where "
+                        "it plays, or another anchor.")
     ref = levels[anchor][0] - ROLE_TARGETS[known[anchor]]
     rows = []
     for t in sorted(known):
@@ -254,7 +262,7 @@ def plan(levels: dict, roles: dict, vols: list, anchor: int | None = None,
         have = levels[t][0]
         d = want - have
         cur = int(vols[t - 1], 16)
-        silent = have < -60
+        silent = have < SILENT_LUFS
         new = cur if abs(d) < tolerance or silent else volume_for(cur, d)
         rows.append({"track": t, "role": known[t], "lufs": have, "target": want,
                      "delta": d, "vol": cur, "new_vol": new, "silent": silent})

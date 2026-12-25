@@ -198,7 +198,10 @@ def m8_keyjazz(notes: list[int], velocity: int = 100, duration_ms: int = 250,
                listen: bool = False, label: str | None = None) -> list:
     """Audition notes on the current instrument (M8 keyjazz note numbers, one after
     another). listen=True records while they play and returns the analysis - the way to
-    hear single notes (separate m8_keyjazz and m8_listen calls can't overlap)."""
+    hear single notes (separate m8_keyjazz and m8_listen calls can't overlap).
+    On a phrase's note column the M8 would write the notes into the song, so the cursor
+    is moved to the velocity column first."""
+    ui.leave_note_column()
     if not listen:
         for n in notes:
             m8.keyjazz(n, velocity)
