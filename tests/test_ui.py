@@ -538,7 +538,8 @@ def test_state_rereads_when_a_frame_has_no_cursor(rig):
 
 def test_play_marker_detection():
     import re
-    pat = r"^\s?[0-9A-F]{1,2}>"
+    from m8_mcp.server import PLAY_MARK as pat
+    assert re.match(pat, " 04 01 02>03 04 --")    # only track 3 plays (LIVE mode)
     assert re.match(pat, " 00>01>02 -- --")       # song, playing
     assert re.match(pat, " 1>05 00")              # chain, playing
     assert not re.match(pat, " 00 01 02 -- --")   # song, stopped

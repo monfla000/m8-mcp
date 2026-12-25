@@ -744,6 +744,14 @@ def m8_play(song: bool = True, action: str = "toggle") -> str:
     if a == "stop":
         if playing is False:
             return "already stopped"
+        if _is_live():
+            # PLAY in the live song view cues the chain under the cursor again; in the
+            # mixer it stops all tracks
+            ui.goto_view("MIXER")
+            m8.press("PLAY")
+            time.sleep(0.3)
+            ui.goto_view("SONG")
+            return "stopped" if not _is_playing() else "ERROR: still playing\n" + m8.text()
         m8.press("PLAY")
         time.sleep(0.3)
         if _is_playing():
@@ -758,16 +766,35 @@ def m8_play(song: bool = True, action: str = "toggle") -> str:
     return "playing" if now is not False else "ERROR: didn't start\n" + m8.text()
 
 
+def _is_live() -> bool:
+    st = ui.state()
+    return st.view == "SONG" and "LIVE" in st.title.upper()
+
+
+PLAY_MARK = r"^[\s<]*[0-9A-F]{1,2}(?:>|\s.*>)"
+
+
 def _is_playing():
-    """True if a play-head marker shows after a row label ("00>01", " 1>05") on a
+    """True if a play-head marker shows before a cell ("00>01", " 1>05", "04 01 02>03") on a
     song/chain/phrase screen; False only on the song screen with no marker (a chain or
-    phrase screen shows the marker only while that chain/phrase plays); else None."""
+    phrase screen shows the marker only while that chain/phrase plays); else None.
+    The marker blinks in LIVE mode, so there "no marker" has to last 1.5 s."""
+    playing = _marker_shown()
+    if playing is False and _is_live():
+        end = time.time() + 1.5
+        while playing is False and time.time() < end:
+            time.sleep(0.05)
+            playing = _marker_shown()
+    return playing
+
+
+def _marker_shown():
     import re as _re
     rows, _ = m8.grid()
     st = ui.state()
     if st.view not in ("SONG", "CHAIN", "PHRASE"):
         return None
-    if any(_re.match(r"^\s?[0-9A-F]{1,2}>", r) for r in rows):
+    if any(_re.match(PLAY_MARK, r) for r in rows):
         return True
     return False if st.view == "SONG" else None
 

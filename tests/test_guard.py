@@ -231,6 +231,61 @@ def test_hold_still_opens_effect_help_and_keyboard(dev):
     assert "ERROR" not in out and fake.name[0] is not None
 
 
+# ---- stop in LIVE mode (PLAY cues the chain under the cursor again there)
+
+def live_rig(fake, ui):
+    ui.open_phrase(1)
+    ui.open_phrase(3)
+    ui.goto_view("SONG")
+    assert srv.m8_live(True).startswith("live mode on")
+
+
+def test_stop_in_live_mode_stops_every_track(dev):
+    fake, m8, ui = dev
+    live_rig(fake, ui)
+    ui.goto("00", 0)
+    m8.press("PLAY")
+    ui.goto("00", 2)
+    m8.press("PLAY")
+    assert fake.playing == {0: 0, 2: 0}
+    assert srv.m8_play(action="stop") == "stopped"
+    assert fake.playing == {} and fake.view == "SONG" and fake.live
+
+
+def test_stop_in_live_mode_sees_a_track_other_than_1(dev):
+    fake, m8, ui = dev
+    live_rig(fake, ui)
+    ui.goto("00", 2)
+    m8.press("PLAY")
+    ui.goto("01", 5)                            # cursor on an empty cell
+    assert srv.m8_play(action="stop") == "stopped" and fake.playing == {}
+    assert srv.m8_play(action="stop") == "already stopped" and fake.playing == {}
+
+
+def test_stop_in_live_mode_while_the_marker_is_dark(dev):
+    import threading
+    fake, m8, ui = dev
+    live_rig(fake, ui)
+    ui.goto("00", 2)
+    m8.press("PLAY")
+    fake.dark = True
+    m8.redraw()
+
+    def on():
+        fake.dark = False
+        fake._render()
+    threading.Timer(0.5, on).start()
+    assert srv.m8_play(action="stop") == "stopped" and fake.playing == {}
+
+
+def test_play_and_stop_in_song_mode(dev):
+    fake, m8, ui = dev
+    ui.open_phrase(1)
+    ui.goto_view("SONG")
+    assert srv.m8_play(action="play") == "playing" and fake.playing
+    assert srv.m8_play(action="stop") == "stopped" and not fake.playing
+
+
 # ---- m8_set / m8_set_param
 
 def test_set_refuses_action_items(dev):

@@ -363,6 +363,7 @@ class UI:
             ("MIXER", "DOWN"): "EFFECTS", ("EFFECTS", "UP"): "MIXER",
             ("SONG", "UP"): "PROJECT", ("PHRASE", "UP"): "GROOVE", ("INSTRUMENT", "UP"): "MODS",
             ("PHRASE", "DOWN"): "MIXER", ("CHAIN", "DOWN"): "MIXER",      # seen on fw 6.6.4
+            ("SONG", "DOWN"): "MIXER",      # also from an empty cell, unlike RIGHT
             ("GROOVE", "UP"): "SCALE", ("SCALE", "DOWN"): "GROOVE",
             # SHIFT+LEFT on SONG toggles LIVE mode: never explore it
             ("SONG", "LEFT"): "SONG",

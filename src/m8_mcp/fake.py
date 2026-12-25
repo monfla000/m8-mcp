@@ -67,6 +67,9 @@ class FakeM8:
                     "MIXER": [0, 0], "PAGE": [0, 0]}
         self.page = None       # open sub-page (browser, prompt...): its lines
         self.message = None    # message at the bottom of the screen
+        self.live = False      # LIVE mode of the song view
+        self.playing = {}      # track -> song row
+        self.dark = False      # a play marker blinks in LIVE mode: now in its dark phase
         self.actions = []      # items confirmed with EDIT, snapshot take/recall
         self.name = [None] * 12
         self.kbd = None        # open on-screen keyboard: [row, col]
@@ -198,6 +201,9 @@ class FakeM8:
                 if self.view not in ("INSTRUMENT", "PROJECT", "MIXER", "PAGE"):
                     self._put(r, c, None)
                 self.used_dir = True
+            if pressed & KEYS["PLAY"] and not held & (KEYS["OPTION"] | KEYS["EDIT"]):
+                self._play(bool(held & KEYS["SHIFT"]))
+                self.used_dir = True
             if pressed & KEYS["PLAY"] and held & KEYS["OPTION"]:
                 self.solo = self.cur["SONG"][1]
                 self.used_dir = True
@@ -266,13 +272,15 @@ class FakeM8:
 
     def _shift(self, d):
         r, c = self.cur[self.view]
-        if (self.view, d) == ("SONG", "UP"):
+        if (self.view, d) == ("SONG", "LEFT"):
+            self.live = not self.live
+        elif (self.view, d) == ("SONG", "UP"):
             self.view = "PROJECT"
         elif (self.view, d) == ("PROJECT", "DOWN"):
             self.view = "SONG"
         elif self.view in ("PROJECT", "PAGE"):
             pass
-        elif (self.view, d) in (("CHAIN", "DOWN"), ("PHRASE", "DOWN")):
+        elif d == "DOWN" and self.view in ("SONG", "CHAIN", "PHRASE"):
             self.view, self.message = "MIXER", None
         elif self.view == "MIXER":
             if d == "LEFT":
@@ -308,6 +316,18 @@ class FakeM8:
                 sec, r = sec - 1, len(HELP[sec - 1][1]) - 1
         rows = HELP[sec][1]
         self.help = [sec, r, min(c, len(rows[r]) - 1)]
+
+    def _play(self, shift):
+        r, c = self.cur["SONG"]
+        if self.view == "SONG" and self.live:       # per track: cue it, SHIFT stops it
+            if shift:
+                self.playing.pop(c, None)
+            elif self.song[r][c] is not None:
+                self.playing[c] = r
+        elif self.playing:
+            self.playing = {}
+        else:
+            self.playing = {t: r for t in range(8) if self.song[r][t] is not None}
 
     def _action(self, item):
         self.actions.append(item)
@@ -443,11 +463,12 @@ class FakeM8:
                     out.append(("", None))
             return out
         if self.view == "SONG":
-            out.append(("SONG", None))
+            out.append(("LIVE (SHIFT+LEFT TO EXIT)" if self.live else "SONG", None))
             out.append(("   1  2  3  4  5  6  7  8", None))
             for r in range(self.top, self.top + 16):
                 cells = [self._fmt("hex", self.song[r][c]) for c in range(8)]
-                text = f"{r:02X} " + " ".join(cells)
+                text = f"{r:02X}" + "".join((">" if self.playing.get(c) == r and not self.dark
+                                             else " ") + v for c, v in enumerate(cells))
                 hl = (3 + 3 * c0, 5 + 3 * c0) if r == r0 else None
                 out.append((text, hl))
         elif self.view == "CHAIN":
