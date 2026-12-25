@@ -185,9 +185,8 @@ class FakeM8:
                 self.solo = self.cur["SONG"][1]
                 self.used_dir = True
             if pressed & KEYS["EDIT"] and held & KEYS["OPTION"] and self.view == "PROJECT":
-                p = self.cur["PROJECT"][1]          # delete: later characters move left
-                del self.name[p]
-                self.name.append(None)
+                p = self.cur["PROJECT"][1]          # delete: the others stay in place
+                self.name[p] = None
                 self.used_dir = True
             elif pressed & KEYS["EDIT"] and self.view == "PROJECT" and not held:
                 ch = self.name[self.cur["PROJECT"][1]]
@@ -201,7 +200,9 @@ class FakeM8:
                 self.used_dir = True
             if released & KEYS["EDIT"] and self.kbd is not None:
                 r, c = self.kbd
-                self.name[self.cur["PROJECT"][1]] = KBD[r][c]
+                p = self.cur["PROJECT"][1]
+                self.name[p] = KBD[r][c]
+                self.cur["PROJECT"][1] = min(len(self.name) - 1, p + 1)     # moves on
                 self.kbd_last, self.kbd = self.kbd, None
             elif released & KEYS["EDIT"] and self.help is not None:
                 sec, hr, hc = self.help
@@ -359,11 +360,12 @@ class FakeM8:
             out.append((" " * 8 + "RANDOM         ABC>", None))
             return out
         if self.view == "PROJECT":
-            name = "".join("-" if ch is None else ch for ch in self.name)
+            used = max((i + 1 for i, ch in enumerate(self.name) if ch is not None), default=0)
+            name = "".join(ch or " " for ch in self.name[:used]).ljust(len(self.name), "-")
             out.append(("PROJECT", None))
             out.append(("", None))
             out.append((f"TEMPO        {self.inst['TEMPO']:06.2f}", None))
-            out.append((f"NAME         {name}", (13 + c0, 14 + c0)))
+            out.append((f"NAME         {name}", (max(13, 12 + c0), 14 + c0)))
             return out
         if self.help is not None:
             sec, hr, hc = self.help

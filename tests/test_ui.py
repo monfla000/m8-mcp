@@ -748,6 +748,8 @@ def test_set_name_types_and_shortens(rig):
     assert ui.set_name("ACID-1") == "ACID-1"
     assert "".join(c or "-" for c in fake.name) == "ACID-1------"
     assert fake.name[6:] == [None] * 6
+    assert ui.set_name("ABID-23") == "ABID-23"          # some characters already right
+    assert ui.set_name("ACID-1") == "ACID-1"
     with pytest.raises(M8UIError, match="can't type"):
         ui.set_name("café")
     with pytest.raises(M8UIError, match="longer"):

@@ -1746,11 +1746,6 @@ class UI:
         rows, _ = self.m8.grid()
         return rows[y][x:x + n].ljust(n)
 
-    def _name_pos(self, y, x):
-        _, hl = self.m8.grid()
-        cols = sorted(c for r, c in hl if r == y and c >= x)
-        return cols[0] - x if cols else None
-
     def set_name(self, text: str, label: str = "NAME") -> str:
         """Type `text` into the NAME field on the current page (project, instrument...):
         each character through the on-screen keyboard, then delete what is left of the
@@ -1767,16 +1762,10 @@ class UI:
             raise M8UIError(f"'{text}' is longer than the {n} characters the M8 allows")
         if not text.strip():
             raise M8UIError("give a name with at least one visible character")
-        # to the first character
-        for _ in range(n):
-            if self._name_pos(y, x) == 0:
-                break
-            self.press("LEFT")
-        if self._name_pos(y, x) != 0:
-            raise M8UIError(f"couldn't put the cursor on the first character of {label}")
+        # The cursor box also covers the character to its left, and a blank doesn't show it,
+        # so its position can't be read reliably. It stops at both ends: count from there.
+        self.press("LEFT", n)
         for i, ch in enumerate(text):
-            if i:
-                self.press("RIGHT")
             shown = self._name_text(y, x, n)[i]
             if shown != ch or ch == NAME_EMPTY:      # '-' also shows an empty character
                 self._kbd_type(ch)
@@ -1785,9 +1774,11 @@ class UI:
                 if shown != ch and not (ch == " " and shown in (" ", NAME_EMPTY)):
                     raise M8UIError(f"character {i + 1} shows '{shown}', not '{ch}' "
                                     f"(name now: {self._name_text(y, x, n).rstrip()})")
-        # clear the rest, from the end so a delete that shifts characters changes nothing
+            else:
+                self.press("RIGHT")     # typing moves on by itself
+        # clear the rest from the end (a delete leaves the cursor and the others in place)
         if len(text) < n:
-            self.press("RIGHT", n - len(text))
+            self.press("RIGHT", n)
             for i in range(n - 1, len(text) - 1, -1):
                 self.press("OPTION+EDIT")
                 if i > len(text):
